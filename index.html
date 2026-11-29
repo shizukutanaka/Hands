@@ -485,6 +485,16 @@
       if (r) rules.push(r);
       else errors.push('rules[' + i + ']: ' + rErrors.join('; '));
     }
+    var reservedRuleIds = Object.create(null);
+    for (var j = 0; j < rules.length; j++) reservedRuleIds[rules[j].id] = true;
+    var usedRuleIds = Object.create(null);
+    for (var k = 0; k < rules.length; k++) {
+      if (usedRuleIds[rules[k].id]) {
+        do { rules[k].id = genId('rule'); }
+        while (usedRuleIds[rules[k].id] || reservedRuleIds[rules[k].id]);
+      }
+      usedRuleIds[rules[k].id] = true;
+    }
     var profile = {
       id: isStr(raw.id) ? raw.id : genId('profile'),
       name: typeof raw.name === 'string' && raw.name ? raw.name : 'Profile',

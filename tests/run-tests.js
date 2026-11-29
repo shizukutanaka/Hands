@@ -239,6 +239,29 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
   eq(HC.importProfile('{"app":"hands","version":99,"profile":{"rules":[]}}').profile, null, 'json: newer version rejected');
   const bare = HC.importProfile(JSON.stringify({ name: 'Bare', rules: [rule('press', ['A'])] }));
   eq(bare.profile.rules.length, 1, 'json: bare profile object accepted');
+
+  const dupA = rule('press', ['A']); dupA.id = 'dup-rule';
+  const dupB = rule('press', ['B']); dupB.id = 'dup-rule';
+  const dupImport = HC.importProfile(JSON.stringify({ name: 'Dup', rules: [dupA, dupB] }));
+  eq(dupImport.errors, [], 'profile ids: duplicate-id import has no errors');
+  eq(dupImport.profile.rules.length, 2, 'profile ids: both duplicate-id rules are kept');
+  eq(dupImport.profile.rules[0].id, 'dup-rule', 'profile ids: first occurrence keeps its id');
+  ok(dupImport.profile.rules[1].id !== 'dup-rule', 'profile ids: duplicate occurrence is reassigned');
+  ok(dupImport.profile.rules[0].id !== dupImport.profile.rules[1].id, 'profile ids: imported rule ids are distinct');
+
+  const uniqueA = rule('press', ['A']); uniqueA.id = 'unique-a';
+  const uniqueB = rule('press', ['B']); uniqueB.id = 'unique-b';
+  const uniqueImport = HC.importProfile(JSON.stringify({ name: 'Unique', rules: [uniqueA, uniqueB] }));
+  eq(uniqueImport.profile.rules.map((r) => r.id), ['unique-a', 'unique-b'], 'profile ids: unique ids are unchanged');
+
+  const holdA = { id: 'dup-hold', name: 'hold A', enabled: true, trigger: { kind: 'longpress', buttons: ['A'], holdMs: 500 }, action: KEYS };
+  const holdB = { id: 'dup-hold', name: 'hold B', enabled: true, trigger: { kind: 'longpress', buttons: ['B'], holdMs: 500 }, action: KEYS };
+  const dupHoldImport = HC.importProfile(JSON.stringify({ name: 'DupHold', rules: [holdA, holdB] }));
+  const holdEngine = HC.createEngine(dupHoldImport.profile.rules);
+  down(holdEngine, 'A', 0); down(holdEngine, 'B', 0);
+  const holdFires = holdEngine.advanceTo(500);
+  eq(holdFires.length, 2, 'profile ids: duplicate-id longpress rules both fire');
+  ok(holdFires[0].ruleId !== holdFires[1].ruleId, 'profile ids: fired longpress rule ids are distinct');
 }
 
 /* ---- profile target filter (companion send-side filter) ---- */
