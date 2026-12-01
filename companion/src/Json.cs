@@ -108,8 +108,10 @@ namespace HandsCompanion
 
         private sealed class Parser
         {
+            private const int MaxDepth = 100;
             private readonly string s;
             private int pos;
+            private int depth;
             public int Pos { get { return pos; } }
             public bool AtEnd { get { return pos >= s.Length; } }
 
@@ -152,43 +154,61 @@ namespace HandsCompanion
 
             private Dictionary<string, object> ParseObject()
             {
-                var dict = new Dictionary<string, object>();
-                pos++; /* { */
-                SkipWs();
-                if (Peek() == '}') { pos++; return dict; }
-                while (true)
+                depth++;
+                try
                 {
+                    if (depth > MaxDepth) throw new FormatException("json: input too deep at offset " + pos);
+                    var dict = new Dictionary<string, object>();
+                    pos++; /* { */
                     SkipWs();
-                    if (Peek() != '"') throw new FormatException("json: object key must be a string at offset " + pos);
-                    string key = ParseString();
-                    SkipWs();
-                    if (Peek() != ':') throw new FormatException("json: expected ':' at offset " + pos);
-                    pos++;
-                    SkipWs();
-                    dict[key] = ParseValue();
-                    SkipWs();
-                    char c = Peek();
-                    if (c == ',') { pos++; continue; }
-                    if (c == '}') { pos++; return dict; }
-                    throw new FormatException("json: expected ',' or '}' at offset " + pos);
+                    if (Peek() == '}') { pos++; return dict; }
+                    while (true)
+                    {
+                        SkipWs();
+                        if (Peek() != '"') throw new FormatException("json: object key must be a string at offset " + pos);
+                        string key = ParseString();
+                        SkipWs();
+                        if (Peek() != ':') throw new FormatException("json: expected ':' at offset " + pos);
+                        pos++;
+                        SkipWs();
+                        dict[key] = ParseValue();
+                        SkipWs();
+                        char c = Peek();
+                        if (c == ',') { pos++; continue; }
+                        if (c == '}') { pos++; return dict; }
+                        throw new FormatException("json: expected ',' or '}' at offset " + pos);
+                    }
+                }
+                finally
+                {
+                    depth--;
                 }
             }
 
             private List<object> ParseArray()
             {
-                var list = new List<object>();
-                pos++; /* [ */
-                SkipWs();
-                if (Peek() == ']') { pos++; return list; }
-                while (true)
+                depth++;
+                try
                 {
+                    if (depth > MaxDepth) throw new FormatException("json: input too deep at offset " + pos);
+                    var list = new List<object>();
+                    pos++; /* [ */
                     SkipWs();
-                    list.Add(ParseValue());
-                    SkipWs();
-                    char c = Peek();
-                    if (c == ',') { pos++; continue; }
-                    if (c == ']') { pos++; return list; }
-                    throw new FormatException("json: expected ',' or ']' at offset " + pos);
+                    if (Peek() == ']') { pos++; return list; }
+                    while (true)
+                    {
+                        SkipWs();
+                        list.Add(ParseValue());
+                        SkipWs();
+                        char c = Peek();
+                        if (c == ',') { pos++; continue; }
+                        if (c == ']') { pos++; return list; }
+                        throw new FormatException("json: expected ',' or ']' at offset " + pos);
+                    }
+                }
+                finally
+                {
+                    depth--;
                 }
             }
 

@@ -80,12 +80,39 @@ internal static class Tests
         Ok(Throws("nul"), "json: bad literal rejected");
         Ok(Throws("1 2"), "json: trailing characters rejected");
         EqStr(Json.Canon(Json.Parse("{\"b\":1,\"a\":[true,null]}")), "{\"a\":[true,null],\"b\":1}", "json: canon sorts keys");
+
+        Ok(ThrowsTooDeep(Nest("[", "]", 100000, "")), "json: deeply nested arrays rejected without crashing");
+        string shallowArrays = Nest("[", "]", 50, "");
+        var nested = (List<object>)Json.Parse(shallowArrays);
+        int nestedDepth = 0;
+        while (nested.Count == 1 && nested[0] is List<object>)
+        {
+            nestedDepth++;
+            nested = (List<object>)nested[0];
+        }
+        Ok(nestedDepth == 49 && nested.Count == 0, "json: depth-50 arrays still parse");
+        Ok(ThrowsTooDeep(Nest("{\"a\":", "}", 101, "1")), "json: deeply nested objects rejected without crashing");
     }
 
     private static bool Throws(string text)
     {
         try { Json.Parse(text); return false; }
         catch (FormatException) { return true; }
+    }
+
+    private static bool ThrowsTooDeep(string text)
+    {
+        try { Json.Parse(text); return false; }
+        catch (FormatException ex) { return ex.Message.IndexOf("too deep") >= 0; }
+    }
+
+    private static string Nest(string open, string close, int depth, string inner)
+    {
+        var sb = new System.Text.StringBuilder();
+        for (int i = 0; i < depth; i++) sb.Append(open);
+        sb.Append(inner);
+        for (int i = 0; i < depth; i++) sb.Append(close);
+        return sb.ToString();
     }
 
     /* ---------------- normalization (mirrors the core tests) ---------------- */
