@@ -13,6 +13,8 @@ const path = require('path');
 
 const root = path.join(__dirname, '..');
 const docsDir = path.join(root, 'docs');
+const jaStrings = JSON.parse(fs.readFileSync(path.join(root, 'locales', 'ja.json'), 'utf8'));
+const zhHansStrings = JSON.parse(fs.readFileSync(path.join(root, 'locales', 'zh-Hans.json'), 'utf8'));
 const results = { checks: [], consoleErrors: [] };
 function check(name, cond) {
   results.checks.push({ name, ok: !!cond });
@@ -49,19 +51,19 @@ app.whenReady().then(async () => {
     /* --- chord: A + S together -> Demo Copy (Ctrl+C) --- */
     await key('keydown', 'KeyA', 'a'); await sleep(30);
     await key('keydown', 'KeyS', 's'); await sleep(60);
-    check('chord fires Demo Copy', await run('document.getElementById("log").textContent.indexOf("Demo Copy") >= 0'));
+    check('chord fires Demo Copy', await run("document.getElementById('log').textContent.indexOf(" + JSON.stringify(jaStrings.starterRuleCopy) + ") >= 0"));
     check('flash shows Ctrl + C', await run('document.getElementById("flash").textContent.indexOf("Ctrl") >= 0'));
     await key('keyup', 'KeyA', 'a'); await key('keyup', 'KeyS', 's'); await sleep(30);
 
     /* --- double press: F twice -> Demo Paste --- */
     await key('keydown', 'KeyF', 'f'); await sleep(40); await key('keyup', 'KeyF', 'f'); await sleep(60);
     await key('keydown', 'KeyF', 'f'); await sleep(60);
-    check('double press fires Demo Paste', await run('document.getElementById("log").textContent.indexOf("Demo Paste") >= 0'));
+    check('double press fires Demo Paste', await run("document.getElementById('log').textContent.indexOf(" + JSON.stringify(jaStrings.starterRulePaste) + ") >= 0"));
     await key('keyup', 'KeyF', 'f'); await sleep(30);
 
     /* --- long press: hold J -> Demo Confirm --- */
     await key('keydown', 'KeyJ', 'j'); await sleep(800);
-    check('long press fires Demo Confirm', await run('document.getElementById("log").textContent.indexOf("Demo Confirm") >= 0'));
+    check('long press fires Demo Confirm', await run("document.getElementById('log').textContent.indexOf(" + JSON.stringify(jaStrings.starterRuleConfirm) + ") >= 0"));
     await key('keyup', 'KeyJ', 'j'); await sleep(30);
 
     /* --- sequence: A, S, D in order -> Demo Save (macro) --- */
@@ -69,7 +71,7 @@ app.whenReady().then(async () => {
     await key('keydown', 'KeyS', 's'); await sleep(40); await key('keyup', 'KeyS', 's'); await sleep(60);
     await key('keydown', 'KeyD', 'd'); await sleep(40); await key('keyup', 'KeyD', 'd');
     await sleep(600); /* macro steps: 50ms + 150ms delays */
-    check('sequence fires Demo Save macro', await run('document.getElementById("log").textContent.indexOf("Demo Save") >= 0'));
+    check('sequence fires Demo Save macro', await run("document.getElementById('log').textContent.indexOf(" + JSON.stringify(jaStrings.starterRuleSave) + ") >= 0"));
     check('macro steps are logged', await run('document.getElementById("log").textContent.indexOf("Ctrl + S") >= 0'));
 
     /* --- screenshot of the main view with a populated log --- */
@@ -147,6 +149,13 @@ app.whenReady().then(async () => {
     await run('var l2 = document.getElementById("langSel"); l2.value = "ja"; l2.dispatchEvent(new Event("change", {bubbles:true}))');
     await sleep(50);
     check('language switches back to Japanese', await run('document.querySelector("[data-i18n=\\"devices\\"]").textContent === "デバイス"'));
+    check('language selector offers 8 locales', await run('document.getElementById("langSel").options.length === 8'));
+    await run('var l3 = document.getElementById("langSel"); l3.value = "zh-Hans"; l3.dispatchEvent(new Event("change", {bubbles:true}))');
+    await sleep(50);
+    check('language switches to Simplified Chinese locale state', await run("document.documentElement.lang === 'zh-Hans' && document.getElementById('langSel').value === 'zh-Hans' && document.querySelector('[data-i18n=devices]').textContent === " + JSON.stringify(zhHansStrings.devices)));
+    check('document title is localized', await run("document.title === " + JSON.stringify(zhHansStrings.appTitle)));
+    await run('var l4 = document.getElementById("langSel"); l4.value = "ja"; l4.dispatchEvent(new Event("change", {bubbles:true}))');
+    await sleep(50);
 
     /* --- WebXR: Quest Touch controllers are read from an immersive session's
        input sources (they never appear in navigator.getGamepads()). A fake

@@ -90,7 +90,8 @@ makes no network requests at all.
   buttons, and the built-in starter profile demonstrates every trigger
   kind with them. You can evaluate the whole studio before connecting
   anything.
-- **Interface languages**: Japanese and English.
+- **Interface languages**: Japanese, English, Spanish, German, French,
+  Portuguese, Korean, and Simplified Chinese.
 
 ## Honest scope — what Hands does *not* do
 
@@ -140,6 +141,9 @@ Security Policy forbids it (`connect-src 'none'`). See
 
 Zero dependencies; the whole app is the single file `index.html`
 (the detection engine is the delimited `HANDS CORE` section inside it).
+Canonical UI translations live in `locales/*.json`; after editing them,
+run `node tools/build-locales.js` to refresh the embedded single-file
+locale bundle (or `--check` to verify freshness).
 
 ```sh
 # Core engine tests (plain Node, no install)

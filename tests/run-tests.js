@@ -374,5 +374,16 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
   ok(HC.describeAction({ kind: 'macro', steps: [{ keys: ['Ctrl', 'S'] }, { keys: ['Enter'] }] }).indexOf('macro') === 0, 'describe: macro action');
 }
 
+/* ---- locale resources ---- */
+{
+  const res = require('child_process').spawnSync(
+    process.execPath,
+    [path.join(__dirname, '..', 'tools', 'build-locales.js'), '--check'],
+    { encoding: 'utf8' }
+  );
+  ok(res.status === 0, 'locales: key sets, placeholders, and embedded bundle are valid');
+  ok(/locales: 8 locales, 106 keys each/.test(res.stdout || ''), 'locales: 8 locales x 106 keys');
+}
+
 console.log('hands core tests: ' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);
