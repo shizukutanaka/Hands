@@ -210,6 +210,23 @@ app.whenReady().then(async () => {
     check('a button held when VR ends is released (long press does not fire later)', await run('document.getElementById("log").textContent.indexOf("XR Hold") < 0'));
     win.webContents.debugger.detach();
 
+    await run('(function () {' +
+      ' var p1 = { id: "dup-profile", name: "Dup A", rules: [] };' +
+      ' var p2 = { id: "dup-profile", name: "Dup B", rules: [] };' +
+      ' localStorage.setItem("hands.studio.v1", JSON.stringify({ v: 1, lang: "ja", profiles: [p1, p2], activeId: "dup-profile", padPresets: {} }));' +
+      ' })()');
+    await win.reload();
+    await sleep(400);
+    check('loading duplicate profile ids keeps every profile and makes ids unique', await run('(function () {' +
+      ' var vals = Array.prototype.map.call(document.getElementById("profileSel").options, function (o) { return o.value; });' +
+      ' return vals.length === 2 && vals[0] !== vals[1] && vals.indexOf("dup-profile") >= 0;' +
+      ' })()'));
+    await run('document.getElementById("delProfileBtn").click()');
+    await sleep(30);
+    await run('document.getElementById("delProfileBtn").click()');
+    await sleep(100);
+    check('deleting one repaired duplicate leaves the other profile', await run('document.getElementById("profileSel").options.length === 1 && document.getElementById("profileSel").options[0].textContent === "Dup B"'));
+
     check('no page console errors', results.consoleErrors.length === 0);
   } catch (err) {
     console.error('UI EXCEPTION:', err && err.message);

@@ -1738,10 +1738,34 @@
   var engine = null;
 
   function uid(prefix) { return prefix + '-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e9).toString(36); }
+  function profileIdInUse(id) {
+    for (var i = 0; i < store.profiles.length; i++) if (store.profiles[i].id === id) return true;
+    return false;
+  }
+  function freshProfileId() {
+    var id;
+    do { id = uid('profile'); } while (profileIdInUse(id));
+    return id;
+  }
+  function uniquifyProfileIds(profiles) {
+    var reserved = Object.create(null), seen = Object.create(null), repaired = false;
+    profiles.forEach(function (p) { if (p.id) reserved[p.id] = true; });
+    profiles.forEach(function (p) {
+      if (!p.id || seen[p.id]) {
+        var id;
+        do { id = uid('profile'); } while (reserved[id]);
+        p.id = id;
+        reserved[id] = true;
+        repaired = true;
+      }
+      seen[p.id] = true;
+    });
+    return repaired;
+  }
 
   function starterProfile() {
     return {
-      id: uid('profile'), name: t('starterName'),
+      id: freshProfileId(), name: t('starterName'),
       rules: [
         { id: uid('rule'), name: t('starterRuleCopy'), enabled: true, trigger: { kind: 'chord', buttons: ['k0', 'k1'], windowMs: 0 }, action: { kind: 'keys', keys: ['Ctrl', 'C'] } },
         { id: uid('rule'), name: t('starterRulePaste'), enabled: true, trigger: { kind: 'double', buttons: ['k3'], intervalMs: 350 }, action: { kind: 'keys', keys: ['Ctrl', 'V'] } },
@@ -1756,7 +1780,7 @@
     try { localStorage.setItem(LS_KEY, JSON.stringify({ v: 1, lang: lang, profiles: store.profiles, activeId: store.activeId, padPresets: store.padPresets })); } catch (e) { /* storage unavailable: session-only */ }
   }
   function loadStore() {
-    var raw = null;
+    var raw = null, repaired = false;
     try { raw = localStorage.getItem(LS_KEY); } catch (e) { /* ignore */ }
     if (raw) {
       try {
@@ -1766,6 +1790,7 @@
           store.activeId = data.activeId;
           store.padPresets = data.padPresets || {};
           if (data.lang && I18N[data.lang]) lang = data.lang;
+          repaired = uniquifyProfileIds(store.profiles);
         }
       } catch (e) { /* corrupted storage: fall through to starter */ }
     }
@@ -1775,6 +1800,7 @@
       store.activeId = s.id;
     }
     if (!activeProfile()) store.activeId = store.profiles[0].id;
+    if (repaired) saveStore();
   }
   function activeProfile() {
     for (var i = 0; i < store.profiles.length; i++) if (store.profiles[i].id === store.activeId) return store.profiles[i];
@@ -1791,7 +1817,7 @@
     try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* fragment stays; harmless */ }
     if (!res) return;
     if (res.profile) {
-      res.profile.id = uid('profile');
+      res.profile.id = freshProfileId();
       store.profiles.push(res.profile);
       store.activeId = res.profile.id;
       saveStore(); rebuildEngine(); renderRules(); closeEditor();
@@ -2589,14 +2615,14 @@
     $('targetTitle').addEventListener('change', applyTargetFromInputs);
     $('targetProcess').addEventListener('change', applyTargetFromInputs);
     $('newProfileBtn').addEventListener('click', function () {
-      var p = { id: uid('profile'), name: t('newProfileName'), rules: [] };
+      var p = { id: freshProfileId(), name: t('newProfileName'), rules: [] };
       store.profiles.push(p); store.activeId = p.id;
       saveStore(); rebuildEngine(); renderRules(); closeEditor();
     });
     $('dupProfileBtn').addEventListener('click', function () {
       var src = activeProfile(); if (!src) return;
       var copy = JSON.parse(JSON.stringify(src));
-      copy.id = uid('profile');
+      copy.id = freshProfileId();
       copy.name = src.name + t('copySuffix');
       copy.rules.forEach(function (r) { r.id = uid('rule'); });
       store.profiles.push(copy); store.activeId = copy.id;
@@ -2627,7 +2653,7 @@
       reader.onload = function () {
         var res = HC.importProfile(String(reader.result));
         if (res.profile) {
-          res.profile.id = uid('profile');
+          res.profile.id = freshProfileId();
           store.profiles.push(res.profile);
           store.activeId = res.profile.id;
           saveStore(); rebuildEngine(); renderRules(); closeEditor();
