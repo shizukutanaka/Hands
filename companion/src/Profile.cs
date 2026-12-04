@@ -325,6 +325,25 @@ namespace HandsCompanion
                 if (r != null) rules.Add(r);
                 else errors.Add("rules[" + i + "]: " + string.Join("; ", rErrors.ToArray()));
             }
+            /* Port of the rule-id de-duplication in HC.normalizeProfile:
+               reserve every id first, then walk in order — the first
+               occurrence keeps its id, later duplicates get a fresh
+               GenId that collides with neither used nor reserved ids.
+               Rules themselves are never dropped here. */
+            var reservedRuleIds = new HashSet<string>();
+            for (int j = 0; j < rules.Count; j++) reservedRuleIds.Add(rules[j].Id);
+            var usedRuleIds = new HashSet<string>();
+            for (int k = 0; k < rules.Count; k++)
+            {
+                if (usedRuleIds.Contains(rules[k].Id))
+                {
+                    string fresh;
+                    do { fresh = GenId("rule"); }
+                    while (usedRuleIds.Contains(fresh) || reservedRuleIds.Contains(fresh));
+                    rules[k].Id = fresh;
+                }
+                usedRuleIds.Add(rules[k].Id);
+            }
             object nameRaw = Get(raw, "name");
             var target = NormalizeTarget(Get(raw, "target"), errors);
             return new ProfileResult

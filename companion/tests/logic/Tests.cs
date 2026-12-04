@@ -59,6 +59,7 @@ internal static class Tests
         TestSampleProfile(args[1]);
         TestLoaderRefusals();
         TestTargetFilter();
+        TestRuleIdUniqueness();
         Console.WriteLine("companion logic tests: " + passed + " passed, " + failed + " failed");
         return failed == 0 ? 0 : 1;
     }
@@ -388,6 +389,54 @@ internal static class Tests
         Ok(reason.IndexOf("Calculator") >= 0 && reason.IndexOf("Notepad") >= 0 && reason.IndexOf("not sending") >= 0,
             "target decision: mismatch reason names the foreground window and the target");
         Ok(TargetFilter.Describe(target).IndexOf("Notepad") >= 0, "target: describe names the target");
+    }
+
+    /* ---------------- rule id uniqueness (parity with the JS core) ---------------- */
+
+    private static Dictionary<string, object> RawLongpress(string id, string button)
+    {
+        return Dict("id", id, "name", id + ":" + button, "enabled", true,
+            "trigger", Dict("kind", "longpress", "buttons", List(button), "holdMs", 100.0),
+            "action", KeysAction());
+    }
+
+    private static void TestRuleIdUniqueness()
+    {
+        /* import: both rules are kept, the first id is preserved, the
+           duplicate is reassigned, and there are no errors */
+        var res = ProfileIO.ImportProfile(
+            "{\"app\":\"hands\",\"version\":1,\"profile\":{\"name\":\"Dup\",\"rules\":[" +
+            "{\"id\":\"dup\",\"trigger\":{\"kind\":\"press\",\"buttons\":[\"g0b0\"]},\"action\":{\"kind\":\"keys\",\"keys\":[\"A\"]}}," +
+            "{\"id\":\"dup\",\"trigger\":{\"kind\":\"press\",\"buttons\":[\"g0b1\"]},\"action\":{\"kind\":\"keys\",\"keys\":[\"B\"]}}]}}");
+        Ok(res.Profile != null && res.Errors.Count == 0, "ruleids: duplicate-id profile imports without errors");
+        Ok(res.Profile != null && res.Profile.Rules.Count == 2, "ruleids: both duplicate-id rules kept");
+        if (res.Profile != null && res.Profile.Rules.Count == 2)
+        {
+            EqStr(res.Profile.Rules[0].Id, "dup", "ruleids: first occurrence keeps its id");
+            Ok(res.Profile.Rules[1].Id != "dup", "ruleids: duplicate reassigned a different id");
+        }
+
+        /* unique ids are left untouched */
+        var uniq = ProfileIO.ImportProfile(
+            "{\"app\":\"hands\",\"version\":1,\"profile\":{\"name\":\"Uniq\",\"rules\":[" +
+            "{\"id\":\"r-one\",\"trigger\":{\"kind\":\"press\",\"buttons\":[\"g0b0\"]},\"action\":{\"kind\":\"keys\",\"keys\":[\"A\"]}}," +
+            "{\"id\":\"r-two\",\"trigger\":{\"kind\":\"press\",\"buttons\":[\"g0b1\"]},\"action\":{\"kind\":\"keys\",\"keys\":[\"B\"]}}]}}");
+        Ok(uniq.Profile != null && uniq.Profile.Rules.Count == 2
+            && uniq.Profile.Rules[0].Id == "r-one" && uniq.Profile.Rules[1].Id == "r-two",
+            "ruleids: unique ids unchanged");
+
+        /* engine: two longpress rules sharing an id (different buttons)
+           must not share state — both fire */
+        var rawRules = List(RawLongpress("dup", "g0b0"), RawLongpress("dup", "g0b1"));
+        var engine = new Engine(rawRules);
+        Ok(engine.RuleCount == 2 && engine.Errors.Count == 0, "ruleids: engine accepts both duplicate-id rules");
+        var fired = new List<FiredEntry>();
+        fired.AddRange(engine.HandleEvent("g0b0", true, 0));
+        fired.AddRange(engine.HandleEvent("g0b1", true, 10));
+        fired.AddRange(engine.AdvanceTo(200));
+        Ok(fired.Count == 2, "ruleids: both same-id longpress rules fire (got " + fired.Count + ")");
+        if (fired.Count == 2)
+            Ok(fired[0].RuleId != fired[1].RuleId, "ruleids: fired entries carry distinct rule ids");
     }
 
     /* ---------------- loader refusals (fail loudly, never partially) ---------------- */

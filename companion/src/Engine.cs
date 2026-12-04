@@ -71,6 +71,27 @@ namespace HandsCompanion
                 if (r != null) { if (r.Enabled) rules.Add(r); }
                 else Errors.Add("rules[" + i + "]: " + string.Join("; ", e.ToArray()));
             }
+            /* Rule state is keyed by rule id, so duplicate ids would make
+               distinct rules share state (a longpress pair with the same id
+               fired only once). De-duplicate exactly like
+               ProfileIO.NormalizeProfile / HC.normalizeProfile: reserve all
+               ids, keep first occurrences, reassign duplicates to a fresh
+               deterministic id that avoids both reserved and used ids. */
+            var reservedRuleIds = new HashSet<string>();
+            foreach (var rule in rules) reservedRuleIds.Add(rule.Id);
+            var usedRuleIds = new HashSet<string>();
+            int autoId = 0;
+            foreach (var rule in rules)
+            {
+                if (usedRuleIds.Contains(rule.Id))
+                {
+                    string fresh;
+                    do { autoId += 1; fresh = "rule-auto-" + autoId; }
+                    while (usedRuleIds.Contains(fresh) || reservedRuleIds.Contains(fresh));
+                    rule.Id = fresh;
+                }
+                usedRuleIds.Add(rule.Id);
+            }
             foreach (var rule in rules) rs[rule.Id] = new RuleState();
         }
 
