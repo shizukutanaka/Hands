@@ -967,6 +967,15 @@
   function saveStore() {
     try { localStorage.setItem(LS_KEY, JSON.stringify({ v: 1, lang: lang, profiles: store.profiles, activeId: store.activeId, padPresets: store.padPresets })); } catch (e) { /* storage unavailable: session-only */ }
   }
+  function cleanPadPresets(raw) {
+    var clean = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return clean;
+    Object.keys(raw).forEach(function (padId) {
+      var presetId = raw[padId];
+      if (typeof presetId === 'string' && presetId) clean[padId] = presetId;
+    });
+    return clean;
+  }
   function loadStore() {
     var raw = null;
     try { raw = localStorage.getItem(LS_KEY); } catch (e) { /* ignore */ }
@@ -976,7 +985,7 @@
         if (data && Array.isArray(data.profiles) && data.profiles.length) {
           store.profiles = data.profiles.map(function (p) { return HC.normalizeProfile(p).profile; }).filter(Boolean);
           store.activeId = data.activeId;
-          store.padPresets = data.padPresets || {};
+          store.padPresets = cleanPadPresets(data.padPresets);
           if (data.lang && I18N[data.lang]) lang = data.lang;
         }
       } catch (e) { /* corrupted storage: fall through to starter */ }

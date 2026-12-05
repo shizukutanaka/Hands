@@ -174,6 +174,11 @@ app.whenReady().then(async () => {
         isSessionSupported: function (mode) { return Promise.resolve(mode === 'immersive-vr'); },
         requestSession: function () { return Promise.resolve(session); }
       } });
+      var measurePad = { index: 4, id: 'Preset Measure Pad', mapping: 'standard', connected: true, timestamp: 0,
+        buttons: [{ pressed: false, value: 0 }], axes: [0, 0] };
+      Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: function () {
+        return window.__measurePadEnabled ? [measurePad] : [];
+      } });
     })();`;
     win.webContents.debugger.attach('1.3');
     await win.webContents.debugger.sendCommand('Page.enable');
@@ -199,6 +204,44 @@ app.whenReady().then(async () => {
     await sleep(500);
     check('ending VR releases the pad and resets the button', await run('document.getElementById("padList").textContent.indexOf("未接続") >= 0 && document.getElementById("xrBtn").textContent === "VR に入って読む（WebXR）"'));
     check('a button held when VR ends is released (long press does not fire later)', await run('document.getElementById("log").textContent.indexOf("XR Hold") < 0'));
+
+    /* --- padPresets persistence shape: malformed stored values must not
+       break preset changes, and valid entries must survive unchanged. --- */
+    const reloadWithPadPresets = async (value) => {
+      await run('(function () { var d = JSON.parse(localStorage.getItem("hands.studio.v1")); d.padPresets = ' + JSON.stringify(value) + '; localStorage.setItem("hands.studio.v1", JSON.stringify(d)); })()');
+      await win.reload();
+      await sleep(400);
+      await run('window.__measurePadEnabled = true');
+      await sleep(150);
+    };
+    const selectValue = () => run('(function () { var s = document.querySelector("#padList select"); return s && s.value; })()');
+    const chooseGeneric = () => run('(function () { var s = document.querySelector("#padList select"); s.value = "generic"; s.dispatchEvent(new Event("change", { bubbles: true })); })()');
+    const storedPresetShape = () => run('(function () { var p = JSON.parse(localStorage.getItem("hands.studio.v1")).padPresets; return !!p && typeof p === "object" && !Array.isArray(p) && p["Preset Measure Pad"] === "generic"; })()');
+
+    await reloadWithPadPresets({ 'Preset Measure Pad': 'standard', other: 'quest3-r' });
+    check('valid padPresets are read as before', await selectValue() === 'standard');
+    await chooseGeneric();
+    check('valid padPresets are saved as before', await run('(function () { var p = JSON.parse(localStorage.getItem("hands.studio.v1")).padPresets; return p["Preset Measure Pad"] === "generic" && p.other === "quest3-r" && Object.keys(p).length === 2; })()'));
+
+    await reloadWithPadPresets({ 'Preset Measure Pad': 'standard', other: 'quest3-r', badNumber: 7, badNull: null, badArray: ['standard'] });
+    check('valid padPresets entries survive malformed entries', await selectValue() === 'standard');
+    await chooseGeneric();
+    check('malformed padPresets entries are dropped', await run('(function () { var p = JSON.parse(localStorage.getItem("hands.studio.v1")).padPresets; return p["Preset Measure Pad"] === "generic" && p.other === "quest3-r" && Object.keys(p).length === 2; })()'));
+
+    for (const badCase of [
+      ['string', 'broken'],
+      ['number', 42],
+      ['array', ['standard']],
+      ['null', null]
+    ]) {
+      await reloadWithPadPresets(badCase[1]);
+      const errorsBefore = results.consoleErrors.length;
+      await chooseGeneric();
+      await sleep(50);
+      check('padPresets ' + badCase[0] + ' does not throw when the preset changes', results.consoleErrors.length === errorsBefore);
+      check('padPresets ' + badCase[0] + ' is reset to an object', await storedPresetShape());
+    }
+
     win.webContents.debugger.detach();
 
     check('no page console errors', results.consoleErrors.length === 0);
