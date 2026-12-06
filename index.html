@@ -1763,6 +1763,26 @@
     return repaired;
   }
 
+  function normalizePadPresets(raw) {
+    var presets = {};
+    if (raw === undefined) return { presets: presets, changed: false };
+    var plain = !!raw && typeof raw === 'object' && !Array.isArray(raw);
+    if (plain) {
+      var proto = Object.getPrototypeOf(raw);
+      plain = proto === Object.prototype || proto === null;
+    }
+    if (!plain) return { presets: presets, changed: true };
+    var changed = false;
+    Object.keys(raw).forEach(function (key) {
+      var value = raw[key];
+      if (typeof value === 'string' && value.length) {
+        if (key === '__proto__') Object.defineProperty(presets, key, { value: value, enumerable: true, configurable: true, writable: true });
+        else presets[key] = value;
+      } else changed = true;
+    });
+    return { presets: presets, changed: changed };
+  }
+
   function starterProfile() {
     return {
       id: freshProfileId(), name: t('starterName'),
@@ -1788,9 +1808,10 @@
         if (data && Array.isArray(data.profiles) && data.profiles.length) {
           store.profiles = data.profiles.map(function (p) { return HC.normalizeProfile(p).profile; }).filter(Boolean);
           store.activeId = data.activeId;
-          store.padPresets = data.padPresets || {};
+          var padPresets = normalizePadPresets(data.padPresets);
+          store.padPresets = padPresets.presets;
           if (data.lang && I18N[data.lang]) lang = data.lang;
-          repaired = uniquifyProfileIds(store.profiles);
+          repaired = uniquifyProfileIds(store.profiles) || padPresets.changed;
         }
       } catch (e) { /* corrupted storage: fall through to starter */ }
     }
