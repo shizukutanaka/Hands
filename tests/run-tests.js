@@ -356,6 +356,55 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
   ok(longLink.errors.length > 0, 'share: overlong link produces a reason');
 }
 
+/* ---- padPresets storage normalization ---- */
+{
+  const pm = html.match(/\/\* ---------------- state & persistence ---------------- \*\/([\s\S]*?)\n  \/\* Opened via a share link/);
+  ok(!!pm, 'padPresets: persistence section extracted from index.html');
+  if (pm) {
+    function persistenceHarness(saved) {
+      const memory = { value: saved };
+      const writes = [];
+      const localStorage = {
+        getItem: function (key) { return key === 'hands.studio.v1' ? memory.value : null; },
+        setItem: function (key, value) { writes.push(value); memory.value = value; }
+      };
+      const boot = new Function('localStorage', 'HC', 'I18N', 't', 'lang',
+        '"use strict";' + pm[1] + '\nreturn { loadStore: loadStore, store: store };'
+      );
+      return { api: boot(localStorage, HC, { ja: {} }, function (key) { return key; }, 'ja'), writes: writes };
+    }
+    function loadWith(padPresets, label) {
+      const profile = HC.normalizeProfile({ id: 'p-pads', name: 'Pads', rules: [rule('press', ['A'])] }).profile;
+      const h = persistenceHarness(JSON.stringify({ v: 1, lang: 'ja', profiles: [profile], activeId: 'p-pads', padPresets: padPresets }));
+      let err = null;
+      try { h.api.loadStore(); } catch (e) { err = e; }
+      ok(!err, 'padPresets: loading ' + label + ' does not throw');
+      return h;
+    }
+
+    [
+      ['a string', 'x-input'],
+      ['an array', ['standard']],
+      ['a number', 7],
+      ['a boolean', true],
+      ['null', null]
+    ].forEach(function (c) {
+      const h = loadWith(c[1], c[0]);
+      eq(h.api.store.padPresets, {}, 'padPresets: ' + c[0] + ' normalizes to an empty object');
+      eq(JSON.parse(h.writes[0] || '{}').padPresets, {}, 'padPresets: ' + c[0] + ' repair is saved');
+    });
+
+    const mixed = loadWith({ pad1: 'standard', bad: 3, empty: '', future: 'future-preset' }, 'mixed entries');
+    eq(mixed.api.store.padPresets, { pad1: 'standard', future: 'future-preset' }, 'padPresets: mixed entries keep only non-empty strings');
+    eq(JSON.parse(mixed.writes[0] || '{}').padPresets, { pad1: 'standard', future: 'future-preset' }, 'padPresets: mixed-entry repair is saved');
+
+    const validValue = { pad1: 'standard', future: 'future-preset' };
+    const valid = loadWith(validValue, 'valid entries');
+    eq(valid.api.store.padPresets, validValue, 'padPresets: valid entries are preserved');
+    eq(valid.writes.length, 0, 'padPresets: valid entries do not trigger a repair save');
+  }
+}
+
 /* ---- presets ---- */
 {
   eq(HC.guessPresetId('Oculus Touch Controller (Right)', 'xr-standard'), 'quest3-r', 'preset: Quest right');
