@@ -943,6 +943,7 @@
     "imported": "プロファイルを読み込みました。",
     "importedWithWarnings": "プロファイルを読み込みましたが、一部を除外しました: ",
     "importFailed": "読み込みに失敗しました: ",
+    "storageLoadedWithWarnings": "保存済みプロファイルを復元しましたが、一部を除外しました: ",
     "shareCopied": "共有リンクをコピーしました。",
     "sharePrompt": "共有リンクです。コピーして使ってください:",
     "shareFailed": "共有リンクを作れませんでした: ",
@@ -1052,6 +1053,7 @@
     "imported": "Profile imported.",
     "importedWithWarnings": "Profile imported, but some entries were skipped: ",
     "importFailed": "Import failed: ",
+    "storageLoadedWithWarnings": "Saved profiles were restored, but some entries were skipped: ",
     "shareCopied": "Share link copied.",
     "sharePrompt": "Here is your share link — copy it:",
     "shareFailed": "Could not create a share link: ",
@@ -1161,6 +1163,7 @@
     "imported": "Perfil importado.",
     "importedWithWarnings": "Perfil importado, pero se omitieron algunas entradas: ",
     "importFailed": "Error al importar: ",
+    "storageLoadedWithWarnings": "Se restauraron los perfiles guardados, pero se omitieron algunas entradas: ",
     "shareCopied": "Enlace de compartición copiado.",
     "sharePrompt": "Aquí está tu enlace de compartición; cópialo:",
     "shareFailed": "No se pudo crear un enlace de compartición: ",
@@ -1270,6 +1273,7 @@
     "imported": "Profil importiert.",
     "importedWithWarnings": "Profil importiert, aber einige Einträge wurden übersprungen: ",
     "importFailed": "Import fehlgeschlagen: ",
+    "storageLoadedWithWarnings": "Gespeicherte Profile wurden wiederhergestellt, aber einige Einträge wurden übersprungen: ",
     "shareCopied": "Freigabelink kopiert.",
     "sharePrompt": "Hier ist dein Freigabelink — kopiere ihn:",
     "shareFailed": "Freigabelink konnte nicht erstellt werden: ",
@@ -1379,6 +1383,7 @@
     "imported": "Profil importé.",
     "importedWithWarnings": "Profil importé, mais certaines entrées ont été ignorées : ",
     "importFailed": "Échec de l’importation : ",
+    "storageLoadedWithWarnings": "Les profils enregistrés ont été restaurés, mais certaines entrées ont été ignorées : ",
     "shareCopied": "Lien de partage copié.",
     "sharePrompt": "Voici votre lien de partage — copiez-le :",
     "shareFailed": "Impossible de créer un lien de partage : ",
@@ -1488,6 +1493,7 @@
     "imported": "Perfil importado.",
     "importedWithWarnings": "Perfil importado, mas algumas entradas foram ignoradas: ",
     "importFailed": "Falha ao importar: ",
+    "storageLoadedWithWarnings": "Os perfis salvos foram restaurados, mas algumas entradas foram ignoradas: ",
     "shareCopied": "Link de compartilhamento copiado.",
     "sharePrompt": "Aqui está seu link de compartilhamento — copie-o:",
     "shareFailed": "Não foi possível criar um link de compartilhamento: ",
@@ -1597,6 +1603,7 @@
     "imported": "프로필을 가져왔습니다.",
     "importedWithWarnings": "프로필을 가져왔지만 일부 항목은 제외되었습니다: ",
     "importFailed": "가져오기 실패: ",
+    "storageLoadedWithWarnings": "저장된 프로필을 복원했지만 일부 항목은 제외되었습니다: ",
     "shareCopied": "공유 링크를 복사했습니다.",
     "sharePrompt": "공유 링크입니다. 복사해서 사용하세요:",
     "shareFailed": "공유 링크를 만들 수 없습니다: ",
@@ -1706,6 +1713,7 @@
     "imported": "配置文件已导入。",
     "importedWithWarnings": "配置文件已导入，但部分条目已跳过：",
     "importFailed": "导入失败：",
+    "storageLoadedWithWarnings": "已恢复保存的配置文件，但部分条目已跳过：",
     "shareCopied": "共享链接已复制。",
     "sharePrompt": "这是共享链接，请复制使用：",
     "shareFailed": "无法创建共享链接：",
@@ -1747,6 +1755,7 @@
   KB.forEach(function (k, i) { KB_BY_CODE[k.code] = 'k' + i; });
 
   var store = { profiles: [], activeId: null, padPresets: {} };
+  var storageLoadErrors = [];
   var engine = null;
 
   function uid(prefix) { return prefix + '-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e9).toString(36); }
@@ -1813,12 +1822,20 @@
   }
   function loadStore() {
     var raw = null, repaired = false;
+    storageLoadErrors = [];
     try { raw = localStorage.getItem(LS_KEY); } catch (e) { /* ignore */ }
     if (raw) {
       try {
         var data = JSON.parse(raw);
         if (data && Array.isArray(data.profiles) && data.profiles.length) {
-          store.profiles = data.profiles.map(function (p) { return HC.normalizeProfile(p).profile; }).filter(Boolean);
+          store.profiles = [];
+          data.profiles.forEach(function (p, index) {
+            var normalized = HC.normalizeProfile(p);
+            if (normalized.profile) store.profiles.push(normalized.profile);
+            normalized.errors.forEach(function (err) {
+              storageLoadErrors.push('profiles[' + index + ']: ' + err);
+            });
+          });
           store.activeId = data.activeId;
           var padPresets = normalizePadPresets(data.padPresets);
           store.padPresets = padPresets.presets;
@@ -1841,6 +1858,9 @@
   }
   function importResultText(res) {
     return res.errors.length ? t('importedWithWarnings') + res.errors.join(' / ') : t('imported');
+  }
+  function storageLoadResultText() {
+    return storageLoadErrors.length ? t('storageLoadedWithWarnings') + storageLoadErrors.join(' / ') : '';
   }
   /* Opened via a share link (#s=...): import the carried profile exactly
      like a JSON file import (added as a new profile and made active), or
@@ -2612,6 +2632,7 @@
     });
     applyI18n();
     rebuildEngine();
+    if (storageLoadErrors.length) $('profileErr').textContent = storageLoadResultText();
     renderPads();
     renderRules();
 

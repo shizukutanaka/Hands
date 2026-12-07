@@ -223,6 +223,18 @@ app.whenReady().then(async () => {
     check('a button held when VR ends is released (long press does not fire later)', await run('document.getElementById("log").textContent.indexOf("XR Hold") < 0'));
     win.webContents.debugger.detach();
 
+    /* --- storage restore: partially corrupt profiles show what was skipped --- */
+    await run('(function () {' +
+      ' var good = { id: "rule-storage-good", name: "Storage Good", enabled: true, trigger: { kind: "press", buttons: ["k0"] }, action: { kind: "keys", keys: ["Ctrl", "C"] } };' +
+      ' var p = { id: "storage-corrupt", name: "Storage Corrupt", rules: [good, { bogus: 1 }] };' +
+      ' localStorage.setItem("hands.studio.v1", JSON.stringify({ v: 1, lang: "ja", profiles: [p], activeId: "storage-corrupt", padPresets: {} }));' +
+      ' })()');
+    await win.reload();
+    await sleep(400);
+    check('storage restore keeps the valid sibling rule', await run('document.querySelectorAll("#ruleList .rule-card").length === 1'));
+    check('storage restore warning is shown', await run('document.getElementById("profileErr").textContent.indexOf(' + JSON.stringify(jaStrings.storageLoadedWithWarnings || 'missing-locale-key') + ') === 0'));
+    check('storage restore warning names the dropped rule', await run('document.getElementById("profileErr").textContent.indexOf("profiles[0]: rules[1]:") >= 0'));
+
     await run('(function () {' +
       ' var p1 = { id: "dup-profile", name: "Dup A", rules: [] };' +
       ' var p2 = { id: "dup-profile", name: "Dup B", rules: [] };' +
