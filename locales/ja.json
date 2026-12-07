@@ -86,6 +86,7 @@
   "imported": "プロファイルを読み込みました。",
   "importedWithWarnings": "プロファイルを読み込みましたが、一部を除外しました: ",
   "importFailed": "読み込みに失敗しました: ",
+  "storageLoadedWithWarnings": "保存済みプロファイルを復元しましたが、一部を除外しました: ",
   "shareCopied": "共有リンクをコピーしました。",
   "sharePrompt": "共有リンクです。コピーして使ってください:",
   "shareFailed": "共有リンクを作れませんでした: ",

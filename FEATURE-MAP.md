@@ -8,7 +8,7 @@ Hands は、単一ファイルの Web UI（`index.html`）と、それを包む 
 
 - 画面: ルーティングを持たない単一ページ画面を **1件** と数える。`index.html` 内の `<section class="panel">` は **4件**（`devicesPanel` / `outputPanel` / `rulesPanel` / 条件表示の `editor`）。
 - 静的 UI コントロール: `<script>` より前の HTML マークアップに書かれた `<button>` **15件**、`<select>` **4件**、`<input>` **9件**、合計 **28件**。ルールカード、デバイスプリセット選択、ボタン picker、マクロ手順など JavaScript がデータ件数に応じて生成する可変コントロールはこの数に入れていない。
-- 表示言語: `locales/manifest.json` の **8件**。各言語ファイルとも **107キー**（`node tools/build-locales.js --check` の実測出力と一致）。
+- 表示言語: `locales/manifest.json` の **8件**。各言語ファイルとも **108キー**（`node tools/build-locales.js --check` の実測出力と一致）。
 - デバイスプリセット: `HC.DEVICE_PRESETS` の **4件**（Quest 3 Touch 左右、standard、generic）。
 - トリガー種別: `HC.TRIGGER_KINDS` / companion `ProfileIO.TriggerKinds` に共通する **5件**。アクション種別: `HC.ACTION_KINDS` / companion `ProfileIO.ActionKinds` に共通する **3件**。
 - キーボードテストボタン: `KB` 配列の **8件**（A S D F J K L ;）。これはアプリ機能を呼ぶショートカットではなく、コントローラ代わりの仮想入力ボタンとして数える。
@@ -153,7 +153,7 @@ export が作る通常形は次の envelope です。`version` は現行 **1** �
 
 ### 正規化エラーと部分プロファイル
 
-`normalizeProfile` / `importProfile` は、root object 自体が読めれば `profile` を返しつつ、不正なルールを落として `errors` に理由を入れます。`rules` が配列でない場合も `rules: must be an array` を `errors` に入れ、ルールを推測で作りません。不正な `target` もプロファイル全体を null にはせず、target なしの profile になります。Web UI の JSON import と共有リンク import は `res.profile` が作れる場合この部分プロファイルを取り込みますが、`errors` があれば警告として理由を表示します。localStorage 読込では同じ正規化結果の `errors` は使われません。
+`normalizeProfile` / `importProfile` は、root object 自体が読めれば `profile` を返しつつ、不正なルールを落として `errors` に理由を入れます。`rules` が配列でない場合も `rules: must be an array` を `errors` に入れ、ルールを推測で作りません。不正な `target` もプロファイル全体を null にはせず、target なしの profile になります。Web UI の JSON import と共有リンク import は `res.profile` が作れる場合この部分プロファイルを取り込みますが、`errors` があれば警告として理由を表示します。localStorage 読込でも同じ正規化結果の `errors` を `profiles[<index>]: ` 付きで集め、起動時に警告として理由を表示します。
 
 対照的に companion は起動時に `loaded.Errors.Count > 0` を拒否するため、Web UI では部分的に取り込めるファイルでも companion が起動しない場合があります。companion は有効なルールだけを適用する partial start をしません。
 
@@ -227,9 +227,9 @@ companion はプロファイル編集 UI を持たず、studio が export した
 
 | 対象 | 場所 | 実行方法 | カバー範囲 |
 |---|---|---|---|
-| Web core tests | `tests/run-tests.js` | `node tests/run-tests.js`（npm script では `npm test`） | `index.html` の `HANDS CORE` を抽出し、5 trigger、action normalization、share link、target、rule id uniqueness、エンジン境界条件を実行。現行計測では138 passed / 0 failed。 |
-| Web UI test | `tests/ui-main.js` | `xvfb-run -a <electron-binary> tests/ui-main.js --no-sandbox`（Linux の例。Electron binary が必要） | 実際の `index.html` を Electron で開き、starter profile、キーボードテスト入力、editor、capture、永続化、export/share link、言語切替、fake WebXR、重複 profile id 修理を確認。`docs/screenshot-main.png` も更新する。 |
-| locale freshness | `tools/build-locales.js` | `node tools/build-locales.js --check` | `locales/manifest.json` の8言語がそろい、各106キー・placeholder・`index.html` 埋め込み bundle が最新か確認。更新時は `--check` なしで実行。 |
+| Web core tests | `tests/run-tests.js` | `node tests/run-tests.js`（npm script では `npm test`） | `index.html` の `HANDS CORE` を抽出し、5 trigger、action normalization、share link、target、rule id uniqueness、localStorage 復元警告、エンジン境界条件を実行。現行計測では182 passed / 0 failed。 |
+| Web UI test | `tests/ui-main.js` | `xvfb-run -a <electron-binary> tests/ui-main.js --no-sandbox`（Linux の例。Electron binary が必要） | 実際の `index.html` を Electron で開き、starter profile、キーボードテスト入力、editor、capture、永続化、export/share link、言語切替、fake WebXR、localStorage 復元警告、重複 profile id 修理を確認。`docs/screenshot-main.png` も更新する。 |
+| locale freshness | `tools/build-locales.js` | `node tools/build-locales.js --check` | `locales/manifest.json` の8言語がそろい、各108キー・placeholder・`index.html` 埋め込み bundle が最新か確認。更新時は `--check` なしで実行。 |
 | companion parity vectors | `companion/tools/gen-vectors.js`; `companion/tests/vectors.json` | `node companion/tools/gen-vectors.js` | `HANDS CORE` に scripted scenario を通し、32 scenario の期待発火列を生成する。通常は生成済み JSON をテストが読む。 |
 | companion logic tests | `companion/tests/logic/Tests.cs`; `companion/tests/logic/logic.csproj` | `dotnet run --project companion/tests/logic -- companion/tests/vectors.json companion/sample-profile.json` | JSON parser、normalization、KeyMap、Planner、32 parity vectors、sample profile end-to-end、loader refusal、target filter、rule id uniqueness。 |
 | companion shipped-source compile check | `companion/tests/shipcheck/shipcheck.csproj` | `dotnet build companion/tests/shipcheck` | Windows-only entry point と P/Invoke を含む出荷ソース全体が C# 5 で compile できること。 |

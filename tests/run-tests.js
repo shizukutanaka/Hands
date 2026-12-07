@@ -375,7 +375,7 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
         setItem: function (key, value) { writes.push(value); memory.value = value; }
       };
       const boot = new Function('localStorage', 'HC', 'I18N', 't', 'lang',
-        '"use strict";' + pm[1] + '\nreturn { loadStore: loadStore, store: store };'
+        '"use strict";' + pm[1] + '\nreturn { loadStore: loadStore, store: store, storageLoadResultText: storageLoadResultText, storageWarnings: function () { return storageLoadErrors; } };'
       );
       return { api: boot(localStorage, HC, { ja: {} }, function (key) { return key; }, 'ja'), writes: writes };
     }
@@ -408,6 +408,46 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
     const valid = loadWith(validValue, 'valid entries');
     eq(valid.api.store.padPresets, validValue, 'padPresets: valid entries are preserved');
     eq(valid.writes.length, 0, 'padPresets: valid entries do not trigger a repair save');
+
+    function loadProfiles(profiles, label) {
+      const firstObject = profiles.filter(function (p) { return p && typeof p === 'object' && !Array.isArray(p); })[0] || {};
+      const h = persistenceHarness(JSON.stringify({ v: 1, lang: 'ja', profiles: profiles, activeId: firstObject.id || null, padPresets: {} }));
+      let err = null;
+      try { h.api.loadStore(); } catch (e) { err = e; }
+      ok(!err, 'storage restore: loading ' + label + ' does not throw');
+      return h;
+    }
+    const validRule = rule('press', ['A']);
+
+    const invalidRule = loadProfiles([{ id: 'p-invalid-rule', name: 'P', rules: [validRule, { bogus: 1 }] }], 'an invalid rule');
+    eq(invalidRule.api.store.profiles.length, 1, 'storage restore: profile with an invalid rule is kept');
+    eq(invalidRule.api.store.profiles[0].rules.length, 1, 'storage restore: valid sibling rule is kept');
+    ok(invalidRule.api.storageWarnings().some(function (e) { return e.indexOf('profiles[0]: rules[1]:') === 0; }),
+      'storage restore: dropped invalid rule is reported with its profile and rule positions');
+    ok(invalidRule.api.storageLoadResultText().indexOf('storageLoadedWithWarnings') === 0,
+      'storage restore: warning uses the localized warning prefix');
+    ok(invalidRule.api.storageLoadResultText().indexOf('trigger.kind') >= 0,
+      'storage restore: warning includes the normalization reason');
+
+    const badRules = loadProfiles([{ id: 'p-bad-rules', name: 'P', rules: 'corrupt' }], 'a non-array rules container');
+    eq(badRules.api.store.profiles[0].rules, [], 'storage restore: non-array rules container does not invent rules');
+    ok(badRules.api.storageWarnings().some(function (e) { return e.indexOf('profiles[0]: rules: must be an array') === 0; }),
+      'storage restore: non-array rules container is reported');
+
+    const badTarget = loadProfiles([{ id: 'p-bad-target', name: 'P', rules: [validRule], target: { processName: 'C:\\apps\\notepad' } }], 'an invalid target');
+    eq(badTarget.api.store.profiles[0].target, undefined, 'storage restore: invalid target is not kept');
+    ok(badTarget.api.storageWarnings().some(function (e) { return e.indexOf('profiles[0]: target.processName:') === 0; }),
+      'storage restore: invalid target is reported');
+
+    const nonObject = loadProfiles(['corrupt', { id: 'p-valid', name: 'P', rules: [validRule] }], 'a non-object profile entry');
+    eq(nonObject.api.store.profiles.length, 1, 'storage restore: valid sibling profile is kept');
+    eq(nonObject.api.store.profiles[0].id, 'p-valid', 'storage restore: non-object profile entry is excluded');
+    ok(nonObject.api.storageWarnings().some(function (e) { return e.indexOf('profiles[0]: profile: not an object') === 0; }),
+      'storage restore: excluded non-object profile is reported with its position');
+
+    const clean = loadProfiles([{ id: 'p-clean', name: 'P', rules: [validRule] }], 'a clean profile');
+    eq(clean.api.storageWarnings(), [], 'storage restore: clean profile has no warnings');
+    eq(clean.api.storageLoadResultText(), '', 'storage restore: clean profile has no warning text');
   }
 }
 
@@ -437,7 +477,7 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
     { encoding: 'utf8' }
   );
   ok(res.status === 0, 'locales: key sets, placeholders, and embedded bundle are valid');
-  ok(/locales: 8 locales, 107 keys each/.test(res.stdout || ''), 'locales: 8 locales x 107 keys');
+  ok(/locales: 8 locales, 108 keys each/.test(res.stdout || ''), 'locales: 8 locales x 108 keys');
 }
 
 console.log('hands core tests: ' + passed + ' passed, ' + failed + ' failed');
