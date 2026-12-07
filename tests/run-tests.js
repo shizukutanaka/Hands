@@ -239,6 +239,12 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
   eq(HC.importProfile('{"app":"hands","version":99,"profile":{"rules":[]}}').profile, null, 'json: newer version rejected');
   const bare = HC.importProfile(JSON.stringify({ name: 'Bare', rules: [rule('press', ['A'])] }));
   eq(bare.profile.rules.length, 1, 'json: bare profile object accepted');
+  const badRulesContainer = HC.importProfile(JSON.stringify({ name: 'Bad', rules: 'corrupt' }));
+  eq(badRulesContainer.profile.rules, [], 'json: non-array rules container does not invent rules');
+  ok(badRulesContainer.errors.some(function (e) { return e.indexOf('rules: must be an array') === 0; }),
+    'json: non-array rules container is reported');
+  ok(HC.importProfile(JSON.stringify({ name: 'NullRules', rules: null })).errors.some(function (e) { return e.indexOf('rules: must be an array') === 0; }),
+    'json: null rules container is reported');
 
   const dupA = rule('press', ['A']); dupA.id = 'dup-rule';
   const dupB = rule('press', ['B']); dupB.id = 'dup-rule';
@@ -431,7 +437,7 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
     { encoding: 'utf8' }
   );
   ok(res.status === 0, 'locales: key sets, placeholders, and embedded bundle are valid');
-  ok(/locales: 8 locales, 106 keys each/.test(res.stdout || ''), 'locales: 8 locales x 106 keys');
+  ok(/locales: 8 locales, 107 keys each/.test(res.stdout || ''), 'locales: 8 locales x 107 keys');
 }
 
 console.log('hands core tests: ' + passed + ' passed, ' + failed + ' failed');

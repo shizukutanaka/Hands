@@ -84,6 +84,7 @@
   "errNeedKeys": "키를 지정하세요.",
   "errNeedStepKeys": "매크로 단계 중 키가 없는 것이 있습니다.",
   "imported": "프로필을 가져왔습니다.",
+  "importedWithWarnings": "프로필을 가져왔지만 일부 항목은 제외되었습니다: ",
   "importFailed": "가져오기 실패: ",
   "shareCopied": "공유 링크를 복사했습니다.",
   "sharePrompt": "공유 링크입니다. 복사해서 사용하세요:",

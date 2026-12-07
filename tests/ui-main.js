@@ -139,6 +139,19 @@ app.whenReady().then(async () => {
     await sleep(500);
     check('broken link shows why it failed', await run('document.getElementById("profileErr").textContent.indexOf("読み込めませんでした") >= 0'));
     check('broken link imports nothing', await run('JSON.parse(localStorage.getItem("hands.studio.v1")).profiles.length') === profilesNow);
+
+    /* --- malformed rules container: the partial import is visible, not silent --- */
+    const malformedRulesLink = Buffer.from(JSON.stringify({
+      app: 'hands', version: 1,
+      profile: { name: 'Broken rules container', rules: 'corrupt' }
+    }), 'utf8').toString('base64url');
+    await win.loadURL(fileUrl + '?fresh=3');
+    await win.loadURL(fileUrl + '#s=' + malformedRulesLink);
+    await sleep(500);
+    check('malformed rules container still imports only the valid empty profile', await run('JSON.parse(localStorage.getItem("hands.studio.v1")).profiles.length') === profilesNow + 1);
+    check('malformed rules container warning is shown', await run('document.getElementById("profileErr").textContent.indexOf(' + JSON.stringify(jaStrings.importedWithWarnings || 'missing-locale-key') + ') === 0'));
+    check('malformed rules container warning names the rules error', await run('document.getElementById("profileErr").textContent.indexOf("rules: must be an array") >= 0'));
+    await run('(function () { var d = JSON.parse(localStorage.getItem("hands.studio.v1")); d.profiles.pop(); d.activeId = d.profiles[0].id; localStorage.setItem("hands.studio.v1", JSON.stringify(d)); })()');
     await win.loadURL(fileUrl);
     await sleep(500);
 

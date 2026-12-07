@@ -84,6 +84,7 @@
   "errNeedKeys": "Gib die Tasten an.",
   "errNeedStepKeys": "Ein Makroschritt hat keine Tasten.",
   "imported": "Profil importiert.",
+  "importedWithWarnings": "Profil importiert, aber einige Einträge wurden übersprungen: ",
   "importFailed": "Import fehlgeschlagen: ",
   "shareCopied": "Freigabelink kopiert.",
   "sharePrompt": "Hier ist dein Freigabelink — kopiere ihn:",

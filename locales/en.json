@@ -84,6 +84,7 @@
   "errNeedKeys": "Specify the keys.",
   "errNeedStepKeys": "A macro step has no keys.",
   "imported": "Profile imported.",
+  "importedWithWarnings": "Profile imported, but some entries were skipped: ",
   "importFailed": "Import failed: ",
   "shareCopied": "Share link copied.",
   "sharePrompt": "Here is your share link — copy it:",

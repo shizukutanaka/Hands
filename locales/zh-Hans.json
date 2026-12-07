@@ -84,6 +84,7 @@
   "errNeedKeys": "请指定按键。",
   "errNeedStepKeys": "宏中有步骤未指定按键。",
   "imported": "配置文件已导入。",
+  "importedWithWarnings": "配置文件已导入，但部分条目已跳过：",
   "importFailed": "导入失败：",
   "shareCopied": "共享链接已复制。",
   "sharePrompt": "这是共享链接，请复制使用：",
