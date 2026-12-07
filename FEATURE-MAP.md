@@ -8,7 +8,7 @@ Hands は、単一ファイルの Web UI（`index.html`）と、それを包む 
 
 - 画面: ルーティングを持たない単一ページ画面を **1件** と数える。`index.html` 内の `<section class="panel">` は **4件**（`devicesPanel` / `outputPanel` / `rulesPanel` / 条件表示の `editor`）。
 - 静的 UI コントロール: `<script>` より前の HTML マークアップに書かれた `<button>` **15件**、`<select>` **4件**、`<input>` **9件**、合計 **28件**。ルールカード、デバイスプリセット選択、ボタン picker、マクロ手順など JavaScript がデータ件数に応じて生成する可変コントロールはこの数に入れていない。
-- 表示言語: `locales/manifest.json` の **8件**。各言語ファイルとも **106キー**（`node tools/build-locales.js --check` の実測出力と一致）。
+- 表示言語: `locales/manifest.json` の **8件**。各言語ファイルとも **107キー**（`node tools/build-locales.js --check` の実測出力と一致）。
 - デバイスプリセット: `HC.DEVICE_PRESETS` の **4件**（Quest 3 Touch 左右、standard、generic）。
 - トリガー種別: `HC.TRIGGER_KINDS` / companion `ProfileIO.TriggerKinds` に共通する **5件**。アクション種別: `HC.ACTION_KINDS` / companion `ProfileIO.ActionKinds` に共通する **3件**。
 - キーボードテストボタン: `KB` 配列の **8件**（A S D F J K L ;）。これはアプリ機能を呼ぶショートカットではなく、コントローラ代わりの仮想入力ボタンとして数える。
@@ -149,11 +149,11 @@ export が作る通常形は次の envelope です。`version` は現行 **1** �
 }
 ```
 
-`target` は optional です。import はこの envelope に加えて、`{"id":...,"name":...,"rules":[...]}` 形の裸の profile object も受け取ります。envelope らしき入力で `app` が `hands` ではない場合、または `version` が1より新しい場合は拒否します。
+`target` は optional です。import はこの envelope に加えて、`{"id":...,"name":...,"rules":[...]}` 形の裸の profile object も受け取ります。`rules` は省略時空配列として扱いますが、指定されている場合は配列だけを受け取ります。envelope らしき入力で `app` が `hands` ではない場合、または `version` が1より新しい場合は拒否します。
 
 ### 正規化エラーと部分プロファイル
 
-`normalizeProfile` / `importProfile` は、root object 自体が読めれば `profile` を返しつつ、不正なルールを落として `errors` に理由を入れます。不正な `target` もプロファイル全体を null にはせず、target なしの profile になります。現行 Web UI の JSON import と共有リンク import は `res.profile` の有無だけで成功を判定するため、この部分プロファイルも取り込み、`errors` を利用者向けには表示しません。localStorage 読込でも同じ正規化結果の `errors` は使われません。
+`normalizeProfile` / `importProfile` は、root object 自体が読めれば `profile` を返しつつ、不正なルールを落として `errors` に理由を入れます。`rules` が配列でない場合も `rules: must be an array` を `errors` に入れ、ルールを推測で作りません。不正な `target` もプロファイル全体を null にはせず、target なしの profile になります。Web UI の JSON import と共有リンク import は `res.profile` が作れる場合この部分プロファイルを取り込みますが、`errors` があれば警告として理由を表示します。localStorage 読込では同じ正規化結果の `errors` は使われません。
 
 対照的に companion は起動時に `loaded.Errors.Count > 0` を拒否するため、Web UI では部分的に取り込めるファイルでも companion が起動しない場合があります。companion は有効なルールだけを適用する partial start をしません。
 

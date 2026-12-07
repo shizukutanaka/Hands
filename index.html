@@ -484,7 +484,11 @@
       return { profile: null, errors: ['profile: not an object'] };
     }
     var rules = [];
-    var rawRules = Array.isArray(raw.rules) ? raw.rules : [];
+    var rawRules = [];
+    if (raw.rules !== undefined) {
+      if (!Array.isArray(raw.rules)) errors.push('rules: must be an array');
+      else rawRules = raw.rules;
+    }
     for (var i = 0; i < rawRules.length; i++) {
       var rErrors = [];
       var r = HC.normalizeRule(rawRules[i], rErrors);
@@ -937,6 +941,7 @@
     "errNeedKeys": "キーを指定してください。",
     "errNeedStepKeys": "マクロの手順にキーが無いものがあります。",
     "imported": "プロファイルを読み込みました。",
+    "importedWithWarnings": "プロファイルを読み込みましたが、一部を除外しました: ",
     "importFailed": "読み込みに失敗しました: ",
     "shareCopied": "共有リンクをコピーしました。",
     "sharePrompt": "共有リンクです。コピーして使ってください:",
@@ -1045,6 +1050,7 @@
     "errNeedKeys": "Specify the keys.",
     "errNeedStepKeys": "A macro step has no keys.",
     "imported": "Profile imported.",
+    "importedWithWarnings": "Profile imported, but some entries were skipped: ",
     "importFailed": "Import failed: ",
     "shareCopied": "Share link copied.",
     "sharePrompt": "Here is your share link — copy it:",
@@ -1153,6 +1159,7 @@
     "errNeedKeys": "Especifica las teclas.",
     "errNeedStepKeys": "Un paso de macro no tiene teclas.",
     "imported": "Perfil importado.",
+    "importedWithWarnings": "Perfil importado, pero se omitieron algunas entradas: ",
     "importFailed": "Error al importar: ",
     "shareCopied": "Enlace de compartición copiado.",
     "sharePrompt": "Aquí está tu enlace de compartición; cópialo:",
@@ -1261,6 +1268,7 @@
     "errNeedKeys": "Gib die Tasten an.",
     "errNeedStepKeys": "Ein Makroschritt hat keine Tasten.",
     "imported": "Profil importiert.",
+    "importedWithWarnings": "Profil importiert, aber einige Einträge wurden übersprungen: ",
     "importFailed": "Import fehlgeschlagen: ",
     "shareCopied": "Freigabelink kopiert.",
     "sharePrompt": "Hier ist dein Freigabelink — kopiere ihn:",
@@ -1369,6 +1377,7 @@
     "errNeedKeys": "Indiquez les touches.",
     "errNeedStepKeys": "Une étape de macro n’a pas de touches.",
     "imported": "Profil importé.",
+    "importedWithWarnings": "Profil importé, mais certaines entrées ont été ignorées : ",
     "importFailed": "Échec de l’importation : ",
     "shareCopied": "Lien de partage copié.",
     "sharePrompt": "Voici votre lien de partage — copiez-le :",
@@ -1477,6 +1486,7 @@
     "errNeedKeys": "Especifique as teclas.",
     "errNeedStepKeys": "Uma etapa de macro não tem teclas.",
     "imported": "Perfil importado.",
+    "importedWithWarnings": "Perfil importado, mas algumas entradas foram ignoradas: ",
     "importFailed": "Falha ao importar: ",
     "shareCopied": "Link de compartilhamento copiado.",
     "sharePrompt": "Aqui está seu link de compartilhamento — copie-o:",
@@ -1585,6 +1595,7 @@
     "errNeedKeys": "키를 지정하세요.",
     "errNeedStepKeys": "매크로 단계 중 키가 없는 것이 있습니다.",
     "imported": "프로필을 가져왔습니다.",
+    "importedWithWarnings": "프로필을 가져왔지만 일부 항목은 제외되었습니다: ",
     "importFailed": "가져오기 실패: ",
     "shareCopied": "공유 링크를 복사했습니다.",
     "sharePrompt": "공유 링크입니다. 복사해서 사용하세요:",
@@ -1693,6 +1704,7 @@
     "errNeedKeys": "请指定按键。",
     "errNeedStepKeys": "宏中有步骤未指定按键。",
     "imported": "配置文件已导入。",
+    "importedWithWarnings": "配置文件已导入，但部分条目已跳过：",
     "importFailed": "导入失败：",
     "shareCopied": "共享链接已复制。",
     "sharePrompt": "这是共享链接，请复制使用：",
@@ -1827,6 +1839,9 @@
     for (var i = 0; i < store.profiles.length; i++) if (store.profiles[i].id === store.activeId) return store.profiles[i];
     return null;
   }
+  function importResultText(res) {
+    return res.errors.length ? t('importedWithWarnings') + res.errors.join(' / ') : t('imported');
+  }
   /* Opened via a share link (#s=...): import the carried profile exactly
      like a JSON file import (added as a new profile and made active), or
      show why the link could not be read. The fragment is then removed
@@ -1842,7 +1857,7 @@
       store.profiles.push(res.profile);
       store.activeId = res.profile.id;
       saveStore(); rebuildEngine(); renderRules(); closeEditor();
-      $('profileErr').textContent = t('imported');
+      $('profileErr').textContent = importResultText(res);
     } else {
       $('profileErr').textContent = t('shareLoadFailed') + res.errors.join(' / ');
     }
@@ -2678,7 +2693,7 @@
           store.profiles.push(res.profile);
           store.activeId = res.profile.id;
           saveStore(); rebuildEngine(); renderRules(); closeEditor();
-          $('profileErr').textContent = t('imported');
+          $('profileErr').textContent = importResultText(res);
         } else {
           $('profileErr').textContent = t('importFailed') + res.errors.join(' / ');
         }

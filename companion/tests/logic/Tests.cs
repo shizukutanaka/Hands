@@ -172,6 +172,17 @@ internal static class Tests
         Ok(ProfileIO.ImportProfile("{\"app\":\"hands\",\"version\":99,\"profile\":{\"rules\":[]}}").Profile == null, "json: newer version rejected");
         var bare = ProfileIO.ImportProfile("{\"name\":\"Bare\",\"rules\":[]}");
         Ok(bare.Profile != null && bare.Profile.Name == "Bare", "json: bare profile object accepted");
+        var badRulesContainer = ProfileIO.ImportProfile("{\"name\":\"Bad\",\"rules\":\"corrupt\"}");
+        Ok(badRulesContainer.Profile != null && badRulesContainer.Profile.Rules.Count == 0,
+            "json: non-array rules container does not invent rules");
+        bool rulesContainerReported = false;
+        foreach (var err in badRulesContainer.Errors)
+            if (err.StartsWith("rules: must be an array")) rulesContainerReported = true;
+        Ok(rulesContainerReported, "json: non-array rules container is reported");
+        bool nullRulesReported = false;
+        foreach (var err in ProfileIO.ImportProfile("{"name":"NullRules","rules":null}").Errors)
+            if (err.StartsWith("rules: must be an array")) nullRulesReported = true;
+        Ok(nullRulesReported, "json: null rules container is reported");
         var env = ProfileIO.ImportProfile("{\"app\":\"hands\",\"version\":1,\"profile\":{\"name\":\"Env\",\"rules\":[]}}");
         Ok(env.Profile != null && env.Profile.Name == "Env" && env.Errors.Count == 0, "json: envelope accepted");
     }

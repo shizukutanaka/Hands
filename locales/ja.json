@@ -84,6 +84,7 @@
   "errNeedKeys": "キーを指定してください。",
   "errNeedStepKeys": "マクロの手順にキーが無いものがあります。",
   "imported": "プロファイルを読み込みました。",
+  "importedWithWarnings": "プロファイルを読み込みましたが、一部を除外しました: ",
   "importFailed": "読み込みに失敗しました: ",
   "shareCopied": "共有リンクをコピーしました。",
   "sharePrompt": "共有リンクです。コピーして使ってください:",

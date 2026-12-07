@@ -84,6 +84,7 @@
   "errNeedKeys": "Especifique as teclas.",
   "errNeedStepKeys": "Uma etapa de macro não tem teclas.",
   "imported": "Perfil importado.",
+  "importedWithWarnings": "Perfil importado, mas algumas entradas foram ignoradas: ",
   "importFailed": "Falha ao importar: ",
   "shareCopied": "Link de compartilhamento copiado.",
   "sharePrompt": "Aqui está seu link de compartilhamento — copie-o:",

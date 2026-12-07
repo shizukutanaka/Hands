@@ -316,7 +316,9 @@ namespace HandsCompanion
                 return new ProfileResult { Profile = null, Errors = errors };
             }
             var rules = new List<Rule>();
-            var rawRules = Get(raw, "rules") as List<object>;
+            object rawRulesObj = Get(raw, "rules");
+            var rawRules = rawRulesObj as List<object>;
+            if (raw.ContainsKey("rules") && rawRules == null) errors.Add("rules: must be an array");
             if (rawRules == null) rawRules = new List<object>();
             for (int i = 0; i < rawRules.Count; i++)
             {
