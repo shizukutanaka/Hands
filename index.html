@@ -485,6 +485,12 @@
     }
     var rules = [];
     var rawRules = [];
+    // True when any id (the profile's own, or a surviving rule's) had to be
+    // regenerated because the stored value was not a usable string, or a
+    // duplicate rule id had to be replaced. Callers that persist the result
+    // (loadStore) use this to save the repair: genId is random, so an
+    // unsaved regenerated id would differ again on the next load.
+    var regeneratedId = false;
     if (raw.rules !== undefined) {
       if (!Array.isArray(raw.rules)) errors.push('rules: must be an array');
       else rawRules = raw.rules;
@@ -492,7 +498,10 @@
     for (var i = 0; i < rawRules.length; i++) {
       var rErrors = [];
       var r = HC.normalizeRule(rawRules[i], rErrors);
-      if (r) rules.push(r);
+      if (r) {
+        rules.push(r);
+        if (rawRules[i] && typeof rawRules[i] === 'object' && !isStr(rawRules[i].id)) regeneratedId = true;
+      }
       else errors.push('rules[' + i + ']: ' + rErrors.join('; '));
     }
     var reservedRuleIds = Object.create(null);
@@ -502,17 +511,21 @@
       if (usedRuleIds[rules[k].id]) {
         do { rules[k].id = genId('rule'); }
         while (usedRuleIds[rules[k].id] || reservedRuleIds[rules[k].id]);
+        regeneratedId = true;
       }
       usedRuleIds[rules[k].id] = true;
     }
+    var profileId;
+    if (isStr(raw.id)) profileId = raw.id;
+    else { profileId = genId('profile'); regeneratedId = true; }
     var profile = {
-      id: isStr(raw.id) ? raw.id : genId('profile'),
+      id: profileId,
       name: typeof raw.name === 'string' && raw.name ? raw.name : 'Profile',
       rules: rules
     };
     var target = HC.normalizeTarget(raw.target, errors);
     if (target) profile.target = target;
-    return { profile: profile, errors: errors };
+    return { profile: profile, errors: errors, regeneratedId: regeneratedId };
   };
 
   HC.exportProfile = function (profile) {
@@ -1851,7 +1864,7 @@
     }
   }
   function loadStore() {
-    var raw = null, repaired = false, selectionTarget = null;
+    var raw = null, repaired = false, selectionTarget = null, regeneratedId = false;
     storageLoadErrors = [];
     storageLoadError = '';
     try { raw = localStorage.getItem(LS_KEY); } catch (e) { storageLoadError = (e && e.message) || 'storage unavailable'; }
@@ -1870,6 +1883,7 @@
           data.profiles.forEach(function (p, index) {
             var normalized = HC.normalizeProfile(p);
             if (normalized.profile) {
+              if (normalized.regeneratedId) regeneratedId = true;
               store.profiles.push(normalized.profile);
               if (!selectionTarget && p && typeof p === 'object'
                 && p.id !== undefined && p.id !== null && p.id === data.activeId
@@ -1889,7 +1903,11 @@
           var padPresets = normalizePadPresets(data.padPresets);
           store.padPresets = padPresets.presets;
           if (data.lang && I18N[data.lang]) lang = data.lang;
-          repaired = uniquifyProfileIds(store.profiles) || padPresets.changed;
+          // A regenerated id is a repair like any other: if it is not
+          // saved, the next load regenerates a different random id again,
+          // so stored references to the profile (or its rules) can never
+          // settle. This applies whether or not the profile is selected.
+          repaired = regeneratedId || uniquifyProfileIds(store.profiles) || padPresets.changed;
         }
       } catch (e) { storageLoadError = (e && e.message) || 'storage unavailable'; }
     }
