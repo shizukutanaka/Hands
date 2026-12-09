@@ -644,6 +644,36 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
     eq(dupNumeric.api.store.activeId, dupNumeric.api.store.profiles[0].id,
       'storage activeId: duplicate numeric ids keep the selection on the first match');
     eq(dupNumeric.api.storageWarnings(), [], 'storage activeId: duplicate numeric ids produce no warning when the selection is kept');
+
+    /* A regenerated id must be saved even when the profile is not the
+       selected one. genId is random, so without the repair save the same
+       stored profile would load under a different id every time. */
+    const unselected = activeIdHarness({ v: 1, lang: 'ja', profiles: rawProfiles(), activeId: 'p-first', padPresets: {} });
+    ok(!unselected.thrown, 'storage id stability: loading an unselected numeric-id profile does not throw');
+    eq(unselected.api.store.activeId, 'p-first', 'storage id stability: the stored selection is untouched');
+    eq(unselected.api.storageWarnings(), [], 'storage id stability: an unselected regenerated id produces no warning');
+    ok(unselected.writes.length > 0, 'storage id stability: the regenerated id is saved as a repair even when unselected');
+    const firstId = unselected.api.store.profiles[1].id;
+    eq(JSON.parse(unselected.current()).profiles[1].id, firstId,
+      'storage id stability: the saved profile carries the regenerated id');
+    const unselectedSecond = shapeHarness(unselected.current());
+    eq(unselectedSecond.api.store.profiles[1].id, firstId,
+      'storage id stability: a second load keeps the same id');
+    eq(unselectedSecond.writes.length, 0, 'storage id stability: the second load needs no further repair');
+
+    const ruleIdProfile = { id: 'p-ruleid', name: 'RuleId', rules: [Object.assign({}, validRule, { id: 7 })] };
+    const ruleId = activeIdHarness({ v: 1, lang: 'ja', profiles: [ruleIdProfile], activeId: 'p-ruleid', padPresets: {} });
+    ok(ruleId.writes.length > 0, 'storage id stability: a regenerated rule id is saved as a repair');
+    const firstRuleId = ruleId.api.store.profiles[0].rules[0].id;
+    eq(JSON.parse(ruleId.current()).profiles[0].rules[0].id, firstRuleId,
+      'storage id stability: the saved rule carries the regenerated id');
+    const ruleIdSecond = shapeHarness(ruleId.current());
+    eq(ruleIdSecond.api.store.profiles[0].rules[0].id, firstRuleId,
+      'storage id stability: a second load keeps the same rule id');
+    eq(ruleIdSecond.writes.length, 0, 'storage id stability: the second load needs no further rule repair');
+
+    const cleanStore = activeIdHarness({ v: 1, lang: 'ja', profiles: storedProfiles(), activeId: 'p-second', padPresets: {} });
+    eq(cleanStore.writes.length, 0, 'storage id stability: a store with only usable string ids is not rewritten on load');
   }
 }
 
