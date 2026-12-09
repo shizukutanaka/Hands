@@ -1858,7 +1858,14 @@
     if (raw) {
       try {
         var data = JSON.parse(raw);
-        if (data && Array.isArray(data.profiles) && data.profiles.length) {
+        if (!data || typeof data !== 'object' || Array.isArray(data)) {
+          // Parses as JSON but is not a store object at all. Treat it like
+          // unreadable data: surface the failure and never let a later save
+          // overwrite the stored value with this session's fallback state.
+          storageLoadError = 'stored data is not an object';
+        } else if (!Array.isArray(data.profiles)) {
+          storageLoadError = 'stored profiles are missing or not an array';
+        } else {
           store.profiles = [];
           data.profiles.forEach(function (p, index) {
             var normalized = HC.normalizeProfile(p);

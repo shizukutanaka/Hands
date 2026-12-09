@@ -510,6 +510,46 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
     eq(corruptWrites.length, 0, 'storage load: save after a corrupted load never overwrites the stored data');
     eq(corruptCurrent, corruptOriginal, 'storage load: corrupted stored value is preserved for recovery');
 
+    function shapeHarness(saved) {
+      let current = saved;
+      const writes = [];
+      const api = storageHarness({
+        getItem: function () { return current; },
+        setItem: function (key, value) { writes.push(value); current = value; }
+      });
+      let thrown = null;
+      try { api.loadStore(); } catch (e) { thrown = e; }
+      return { api: api, writes: writes, thrown: thrown, current: function () { return current; } };
+    }
+    [
+      ['a missing profiles key', JSON.stringify({ v: 1, lang: 'ja', activeId: null, padPresets: {} }), 'stored profiles are missing or not an array'],
+      ['a string profiles value', JSON.stringify({ v: 1, profiles: 'corrupt' }), 'stored profiles are missing or not an array'],
+      ['an object profiles value', JSON.stringify({ v: 1, profiles: { length: 1 } }), 'stored profiles are missing or not an array'],
+      ['a null profiles value', JSON.stringify({ v: 1, profiles: null }), 'stored profiles are missing or not an array'],
+      ['an array at the top level', JSON.stringify([{ id: 'p-real' }]), 'stored data is not an object'],
+      ['a string at the top level', JSON.stringify('hello'), 'stored data is not an object'],
+      ['null at the top level', 'null', 'stored data is not an object'],
+      ['a number at the top level', '42', 'stored data is not an object']
+    ].forEach(function (c) {
+      const h = shapeHarness(c[1]);
+      ok(!h.thrown, 'storage shape: loading ' + c[0] + ' does not throw');
+      eq(h.api.store.profiles.length, 1, 'storage shape: ' + c[0] + ' still falls back to a starter profile');
+      eq(h.api.storageWarnings(), [], 'storage shape: ' + c[0] + ' is not reported as a partial-restore warning');
+      ok(h.api.storageLoadFailedText().indexOf('storageLoadFailed') === 0,
+        'storage shape: ' + c[0] + ' uses the localized load-failure prefix');
+      ok(h.api.storageLoadFailedText().indexOf(c[2]) >= 0,
+        'storage shape: ' + c[0] + ' names the shape problem');
+      h.api.saveStore();
+      eq(h.writes.length, 0, 'storage shape: save after ' + c[0] + ' never overwrites the stored data');
+      eq(h.current(), c[1], 'storage shape: stored value with ' + c[0] + ' is preserved for recovery');
+    });
+
+    const emptyProfiles = shapeHarness(JSON.stringify({ v: 1, lang: 'ja', profiles: [], activeId: null, padPresets: { pad1: 'standard' } }));
+    ok(!emptyProfiles.thrown, 'storage shape: an empty profiles array does not throw');
+    eq(emptyProfiles.api.storageLoadFailedText(), '', 'storage shape: an empty profiles array is a valid empty store, not a load failure');
+    eq(emptyProfiles.api.store.profiles.length, 1, 'storage shape: an empty profiles array falls back to a starter profile');
+    eq(emptyProfiles.api.store.padPresets, { pad1: 'standard' }, 'storage shape: an empty profiles array still restores pad presets');
+
     const healthy = loadProfiles([{ id: 'p-healthy', name: 'P', rules: [validRule] }], 'a clean profile for load-failure text');
     eq(healthy.api.storageLoadFailedText(), '', 'storage load: successful load has no load-failure text');
   }
