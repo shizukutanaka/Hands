@@ -486,6 +486,24 @@
     return errors.length > before ? null : target;
   };
 
+  /* Import bounds. Every nested collection already has a count bound
+     (action steps 1..64, trigger buttons at most 16, keys 1..8 per step)
+     and the share-link transport refuses payloads over
+     SHARE_FRAGMENT_MAX_LENGTH instead of truncating them; the profile as
+     a whole was the one unbounded input left, and an oversized file made
+     JSON.parse exhaust memory (the tab dies) instead of returning an
+     error. A hand-made profile is bounded by the hardware it maps: a
+     gamepad has ~17 buttons and there are 5 trigger kinds, and the
+     starter profile has 5 rules, so 1000 rules is roughly 200x headroom.
+     The count is also a runtime bound: the engine scans every rule on
+     every event. The text bound sits well above a maximum-size profile's
+     own export (1000 rules measure ~0.13M compact characters, ~0.35M
+     pretty-printed) and far below the ~100M-character inputs that crash
+     the parser. Over the bound is a refusal with a reason, never a
+     truncation, matching the share-link rule. */
+  HC.MAX_PROFILE_RULES = 1000;
+  HC.IMPORT_MAX_TEXT_LENGTH = 1000000;
+
   HC.normalizeProfile = function (raw) {
     var errors = [];
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
@@ -502,6 +520,13 @@
     if (raw.rules !== undefined) {
       if (!Array.isArray(raw.rules)) errors.push('rules: must be an array');
       else rawRules = raw.rules;
+    }
+    /* A rule count over the bound is a property of the file as a whole,
+       like a newer format version, so it refuses the profile instead of
+       dropping rules one by one (which for a huge file would itself be
+       the resource exhaustion this bound exists to prevent). */
+    if (rawRules.length > HC.MAX_PROFILE_RULES) {
+      return { profile: null, errors: ['rules: too many rules (' + rawRules.length + ' > ' + HC.MAX_PROFILE_RULES + ')'] };
     }
     for (var i = 0; i < rawRules.length; i++) {
       var rErrors = [];
@@ -542,6 +567,12 @@
   };
 
   HC.importProfile = function (jsonText) {
+    /* Refuse before parsing: past this size JSON.parse spends memory
+       out of proportion to any real profile and can kill the tab
+       instead of returning an error. */
+    if (typeof jsonText === 'string' && jsonText.length > HC.IMPORT_MAX_TEXT_LENGTH) {
+      return { profile: null, errors: ['json: input is too large (' + jsonText.length + ' characters > ' + HC.IMPORT_MAX_TEXT_LENGTH + ' characters)'] };
+    }
     var data;
     try { data = JSON.parse(jsonText); } catch (e) { return { profile: null, errors: ['json: ' + e.message] }; }
     if (!data || typeof data !== 'object') return { profile: null, errors: ['json: not an object'] };

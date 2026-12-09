@@ -69,7 +69,7 @@ Hands は、単一ファイルの Web UI（`index.html`）と、それを包む 
 | 複製 | active プロファイルをコピーし、プロファイル id と各ルール id を新規採番して active にする。 | 「複製」。 | `index.html` `dupProfileBtn` |
 | 削除 | 2段階確認（3秒で解除）の後に active プロファイルを消す。最後の1件は消せない。 | 「削除」を2回押す。 | `index.html` `delProfileBtn`; `armConfirm` |
 | JSON export | active プロファイルを正規化して `{app,version,profile}` envelope の JSON としてダウンロードする。ファイル名はプロファイル名を sanitize した `hands-profile-*.json`。 | 「書き出し (JSON)」。 | `index.html` `exportBtn`; `HC.exportProfile` |
-| JSON import | ファイルを読み、Hands envelope または裸の profile object を検証する。`profile` が作れる場合は新しいプロファイル id を付けて追加し active にする。`profile` が null の致命的な不正では理由を表示し、既存プロファイルを変えない。一部ルールや target だけ不正な場合の部分的な結果については「プロファイル JSON と id の扱い」を参照。 | 「読み込み」から `.json` を選ぶ。 | `index.html` `importBtn`; `importFile`; `HC.importProfile` |
+| JSON import | ファイルを読み、Hands envelope または裸の profile object を検証する。テキスト長（1,000,000文字）とルール件数（1,000件）の全体上限があり、超過は理由を表示して拒否する。`profile` が作れる場合は新しいプロファイル id を付けて追加し active にする。`profile` が null の致命的な不正では理由を表示し、既存プロファイルを変えない。一部ルールや target だけ不正な場合の部分的な結果については「プロファイル JSON と id の扱い」を参照。 | 「読み込み」から `.json` を選ぶ。 | `index.html` `importBtn`; `importFile`; `HC.importProfile` |
 | 共有リンク | export envelope を UTF-8 → base64url にして `#s=` fragment に載せ、URL を clipboard にコピーする。clipboard が使えなければ prompt で見せる。fragment 長の上限は8000文字。 | 「リンクで共有」。 | `index.html` `shareBtn`; `HC.encodeShareLink` |
 | 共有リンク import | `#s=` 付きで開くと payload を復号し、JSON import と同じ検証を経る。`profile` が作れる場合は新規プロファイルとして追加・active 化する。fragment は decode 前に address bar から外す。リンク自体が壊れて `profile` が null の場合は理由を表示し何も追加しない。部分的な不正時の扱いは JSON import と同じ。 | 共有された URL を開く。 | `index.html` `consumeShareLink`; `HC.decodeShareLink` |
 | target filter 入力 | companion が送信先を絞るための `titleContains` / `processName` をプロファイルに保存する。両方空なら filter なし。不正値はエラー表示して保存しない。Web UI 自身はキーを送らないため、ここではデータ編集だけを行う。 | 「送信先の絞り込み（コンパニオン用）」の2欄。 | `index.html` `targetTitle`; `targetProcess`; `applyTargetFromInputs`; `HC.normalizeTarget` |
@@ -151,9 +151,11 @@ export が作る通常形は次の envelope です。`version` は現行 **1** �
 
 `target` は optional です。import はこの envelope に加えて、`{"id":...,"name":...,"rules":[...]}` 形の裸の profile object も受け取ります。`rules` は省略時空配列として扱いますが、指定されている場合は配列だけを受け取ります。envelope らしき入力で `app` が `hands` ではない場合、または `version` が1より新しい場合は拒否します。`version` が数値でない場合（文字列 `"99"` など）も、検査をすり抜けさせず拒否します。
 
+プロファイル全体にも上限があります（`HC.MAX_PROFILE_RULES` / `HC.IMPORT_MAX_TEXT_LENGTH`、companion は `ProfileIO.MaxProfileRules` / `ProfileIO.ImportMaxTextLength`）。import テキストが1,000,000文字を超える場合は parse 前に `json: input is too large` で拒否し、`rules` が1,000件を超える場合は `rules: too many rules` でプロファイル全体を拒否します（切り詰めはしません。共有リンクが超過を拒否する流儀と同じです）。上限の根拠: ネストしたコレクションには全て件数上限があり（steps 1..64、ボタン最大16、キー1..8）、プロファイル全体だけが無制限でした。手作りプロファイルはマッピング先ハードウェア（ボタン約17個・trigger 5種）に縛られ、starter は5件なので1,000件は約200倍の余裕です。件数はエンジンがイベントごとに全ルールを走査する実行時コストの上限でもあります。テキスト上限は最大規模プロファイル自身の export（1,000件で約0.35M文字）の十分上に置き、parse がメモリを使い切ってタブごと死ぬ規模（実測で約100M文字級）より十分下に置いています。
+
 ### 正規化エラーと部分プロファイル
 
-`normalizeProfile` / `importProfile` は、root object 自体が読めれば `profile` を返しつつ、不正なルールを落として `errors` に理由を入れます。`rules` が配列でない場合も `rules: must be an array` を `errors` に入れ、ルールを推測で作りません。不正な `target` もプロファイル全体を null にはせず、target なしの profile になります。Web UI の JSON import と共有リンク import は `res.profile` が作れる場合この部分プロファイルを取り込みますが、`errors` があれば警告として理由を表示します。localStorage 読込でも同じ正規化結果の `errors` を `profiles[<index>]: ` 付きで集め、起動時に警告として理由を表示します。
+`normalizeProfile` / `importProfile` は、root object 自体が読めれば `profile` を返しつつ、不正なルールを落として `errors` に理由を入れます。例外はプロファイル全体の上限（テキスト長とルール件数、上記）で、この場合はファイル全体の性質なので `profile` は null になり理由だけが返ります。`rules` が配列でない場合も `rules: must be an array` を `errors` に入れ、ルールを推測で作りません。不正な `target` もプロファイル全体を null にはせず、target なしの profile になります。Web UI の JSON import と共有リンク import は `res.profile` が作れる場合この部分プロファイルを取り込みますが、`errors` があれば警告として理由を表示します。localStorage 読込でも同じ正規化結果の `errors` を `profiles[<index>]: ` 付きで集め、起動時に警告として理由を表示します。
 
 対照的に companion は起動時に `loaded.Errors.Count > 0` を拒否するため、Web UI では部分的に取り込めるファイルでも companion が起動しない場合があります。companion は有効なルールだけを適用する partial start をしません。
 

@@ -268,6 +268,33 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
   ok(HC.importProfile(JSON.stringify({ name: 'NullRules', rules: null })).errors.some(function (e) { return e.indexOf('rules: must be an array') === 0; }),
     'json: null rules container is reported');
 
+  /* import bounds: the profile as a whole is bounded like every nested
+     collection, and oversize input is refused with a reason (never
+     truncated, never parsed until the tab dies). */
+  eq(HC.MAX_PROFILE_RULES, 1000, 'bounds: rule cap is pinned');
+  eq(HC.IMPORT_MAX_TEXT_LENGTH, 1000000, 'bounds: text cap is pinned');
+  {
+    const many = [];
+    for (let i = 0; i < HC.MAX_PROFILE_RULES; i++) many.push(rule('press', ['A']));
+    eq(HC.importProfile(JSON.stringify({ name: 'Max', rules: many })).profile.rules.length, HC.MAX_PROFILE_RULES,
+      'bounds: a profile at the rule cap is accepted');
+    many.push(rule('press', ['A']));
+    const over = HC.importProfile(JSON.stringify({ name: 'Over', rules: many }));
+    eq(over.profile, null, 'bounds: a profile over the rule cap is refused');
+    ok(over.errors.some(function (e) { return e.indexOf('rules: too many rules') === 0; }),
+      'bounds: rule cap refusal is reported');
+    /* a maximum-size profile's own export must stay under the text cap,
+       so the two bounds can never reject a profile the app itself made */
+    const maxExport = HC.exportProfile(HC.normalizeProfile({ name: 'Max', rules: many.slice(0, HC.MAX_PROFILE_RULES) }).profile);
+    ok(maxExport.length <= HC.IMPORT_MAX_TEXT_LENGTH, 'bounds: max-size export fits the text cap');
+    eq(HC.importProfile(maxExport).profile.rules.length, HC.MAX_PROFILE_RULES, 'bounds: max-size export re-imports');
+    const bigText = JSON.stringify({ name: 'Big ' + 'x'.repeat(HC.IMPORT_MAX_TEXT_LENGTH), rules: [] });
+    const bigRes = HC.importProfile(bigText);
+    eq(bigRes.profile, null, 'bounds: text over the cap is refused before parsing');
+    ok(bigRes.errors.some(function (e) { return e.indexOf('json: input is too large') === 0; }),
+      'bounds: text cap refusal is reported');
+  }
+
   const dupA = rule('press', ['A']); dupA.id = 'dup-rule';
   const dupB = rule('press', ['B']); dupB.id = 'dup-rule';
   const dupImport = HC.importProfile(JSON.stringify({ name: 'Dup', rules: [dupA, dupB] }));

@@ -68,6 +68,13 @@ namespace HandsCompanion
     {
         public const int FormatVersion = 1;
 
+        /* Ports of HC.MAX_PROFILE_RULES / HC.IMPORT_MAX_TEXT_LENGTH: the
+           profile as a whole is bounded like every nested collection,
+           and oversize input is refused with a reason before parsing
+           instead of exhausting memory. See index.html for the sizing. */
+        public const int MaxProfileRules = 1000;
+        public const int ImportMaxTextLength = 1000000;
+
         private static readonly string[] TriggerKinds = { "press", "chord", "longpress", "double", "sequence" };
         private static readonly string[] ActionKinds = { "keys", "macro", "none" };
 
@@ -328,6 +335,13 @@ namespace HandsCompanion
             var rawRules = rawRulesObj as List<object>;
             if (raw.ContainsKey("rules") && rawRules == null) errors.Add("rules: must be an array");
             if (rawRules == null) rawRules = new List<object>();
+            /* Port of the rule-count bound in HC.normalizeProfile: a
+               count over the bound refuses the profile as a whole. */
+            if (rawRules.Count > MaxProfileRules)
+            {
+                errors.Add("rules: too many rules (" + rawRules.Count + " > " + MaxProfileRules + ")");
+                return new ProfileResult { Profile = null, Errors = errors };
+            }
             for (int i = 0; i < rawRules.Count; i++)
             {
                 var rErrors = new List<string>();
@@ -373,6 +387,11 @@ namespace HandsCompanion
            {"app":"hands","version":1,"profile":{...}} or a bare profile. */
         public static ProfileResult ImportProfile(string jsonText)
         {
+            /* Port of the size refusal in HC.importProfile: checked
+               before parsing, so an oversized file is an error, not an
+               out-of-memory death. */
+            if (jsonText != null && jsonText.Length > ImportMaxTextLength)
+                return new ProfileResult { Profile = null, Errors = new List<string> { "json: input is too large (" + jsonText.Length + " characters > " + ImportMaxTextLength + " characters)" } };
             object data;
             try { data = Json.Parse(jsonText); }
             catch (Exception e) { return new ProfileResult { Profile = null, Errors = new List<string> { "json: " + e.Message } }; }
