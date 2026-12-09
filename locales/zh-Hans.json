@@ -88,6 +88,7 @@
   "importFailed": "导入失败：",
   "storageLoadedWithWarnings": "已恢复保存的配置文件，但部分条目已跳过：",
   "storageSaveFailed": "无法保存更改（无法写入浏览器存储）：",
+  "storageLoadFailed": "无法加载保存的配置文件（无法读取浏览器存储）。为保护原始数据，本次会话中也将禁用保存：",
   "shareCopied": "共享链接已复制。",
   "sharePrompt": "这是共享链接，请复制使用：",
   "shareFailed": "无法创建共享链接：",

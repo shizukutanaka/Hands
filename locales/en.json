@@ -88,6 +88,7 @@
   "importFailed": "Import failed: ",
   "storageLoadedWithWarnings": "Saved profiles were restored, but some entries were skipped: ",
   "storageSaveFailed": "Could not save your changes (the browser storage could not be written): ",
+  "storageLoadFailed": "Could not load your saved profiles (the browser storage could not be read). To protect the original data, saving is also disabled for this session: ",
   "shareCopied": "Share link copied.",
   "sharePrompt": "Here is your share link — copy it:",
   "shareFailed": "Could not create a share link: ",
