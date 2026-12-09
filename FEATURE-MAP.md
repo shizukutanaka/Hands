@@ -149,7 +149,7 @@ export が作る通常形は次の envelope です。`version` は現行 **1** �
 }
 ```
 
-`target` は optional です。import はこの envelope に加えて、`{"id":...,"name":...,"rules":[...]}` 形の裸の profile object も受け取ります。`rules` は省略時空配列として扱いますが、指定されている場合は配列だけを受け取ります。envelope らしき入力で `app` が `hands` ではない場合、または `version` が1より新しい場合は拒否します。
+`target` は optional です。import はこの envelope に加えて、`{"id":...,"name":...,"rules":[...]}` 形の裸の profile object も受け取ります。`rules` は省略時空配列として扱いますが、指定されている場合は配列だけを受け取ります。envelope らしき入力で `app` が `hands` ではない場合、または `version` が1より新しい場合は拒否します。`version` が数値でない場合（文字列 `"99"` など）も、検査をすり抜けさせず拒否します。
 
 ### 正規化エラーと部分プロファイル
 
@@ -188,7 +188,7 @@ export が作る通常形は次の envelope です。`version` は現行 **1** �
 
 ### id と保存データ
 
-- rule の `id` は省略・非文字列・空文字列なら採番されます。`enabled` は省略時 true、`name` は省略または非文字列なら空文字列です。profile の `id` も省略・非文字列・空文字列なら採番、`name` は省略・非文字列・空文字列時 `Profile` になります。
+- rule の `id` は省略・非文字列・空文字列なら採番されます。`enabled` は省略時（null も省略扱い）true ですが、boolean でない値（文字列 `"false"` や `0`）が指定された場合は黙って true に化けさせず、そのルールを理由付きで落とします（JS / companion 共通）。`name` は省略または非文字列なら空文字列です。profile の `id` も省略・非文字列・空文字列なら採番、`name` は省略・非文字列・空文字列時 `Profile` になります。
 - rule id の重複: `HC.normalizeProfile` と companion `ProfileIO.NormalizeProfile` は、ルールを落とさず、最初の出現の id を保ち、後続の重複だけ衝突しない新 id へ付け替えます。companion `Engine` も同じ invariant を持ち、重複 id による状態共有を防ぎます。JavaScript 側の新 id は `rule-<counter>-<random>` 形、companion 側は `rule-auto-N` 形で、両者が保証するのは一意性であり同一文字列ではありません。JavaScript `HC.createEngine` 自体は raw rule 列の id を再採番しないため、正規化を通さず重複 id を直接渡す内部利用では状態共有が起こります。製品の通常経路では、localStorage 読込・JSON import・共有リンク import・companion 起動が profile 正規化を通り、UI からのルール保存も個々の rule 正規化を通ります。
 - profile id の重複: Web UI の `loadStore` は、object として読める保存済みプロファイルを残し、欠落・重複した id を `profile-<timestamp>-<random>` 形に修理します（配列やプリミティブなど profile object にならない保存値は除外されます）。import / share link から取り込むプロファイルには、元の id ではなく現在の store 内で一意な新 id を付けます。
 - localStorage のキーは `hands.studio.v1` で、保存形は `{v:1, lang, profiles, activeId, padPresets}` です。

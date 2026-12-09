@@ -159,6 +159,25 @@ internal static class Tests
             Dict("id", "x", "enabled", false, "trigger", Dict("kind", "press", "buttons", List("A")), "action", KeysAction()),
             new List<string>());
         Ok(off != null && !off.Enabled, "norm: enabled:false honored");
+        /* enabled must not coerce: a present non-boolean ("false", 0) is an
+           error, not a silent "on". Null stays the default (enabled). */
+        var enStrErr = new List<string>();
+        var enStr = ProfileIO.NormalizeRule(
+            Dict("id", "x", "enabled", "false", "trigger", Dict("kind", "press", "buttons", List("A")), "action", KeysAction()),
+            enStrErr);
+        Ok(enStr == null, "norm: enabled \"false\" (string) rejected, not coerced to true");
+        bool enErrReported = false;
+        foreach (var err in enStrErr)
+            if (err.StartsWith("rule.enabled")) enErrReported = true;
+        Ok(enErrReported, "norm: enabled type error is reported");
+        var enZero = ProfileIO.NormalizeRule(
+            Dict("id", "x", "enabled", 0.0, "trigger", Dict("kind", "press", "buttons", List("A")), "action", KeysAction()),
+            new List<string>());
+        Ok(enZero == null, "norm: enabled 0 rejected, not coerced to true");
+        var enNull = ProfileIO.NormalizeRule(
+            Dict("id", "x", "enabled", null, "trigger", Dict("kind", "press", "buttons", List("A")), "action", KeysAction()),
+            new List<string>());
+        Ok(enNull != null && enNull.Enabled, "norm: enabled null defaults to true (null is absent)");
 
         /* profile + envelope level */
         var prof = Dict("id", "p1", "name", "Test", "rules", List(
@@ -170,6 +189,14 @@ internal static class Tests
         Ok(ProfileIO.ImportProfile("not json {").Profile == null, "json: garbage rejected");
         Ok(ProfileIO.ImportProfile("{\"app\":\"other\",\"version\":1,\"profile\":{\"rules\":[]}}").Profile == null, "json: foreign app rejected");
         Ok(ProfileIO.ImportProfile("{\"app\":\"hands\",\"version\":99,\"profile\":{\"rules\":[]}}").Profile == null, "json: newer version rejected");
+        Ok(ProfileIO.ImportProfile("{\"app\":\"hands\",\"version\":\"99\",\"profile\":{\"rules\":[]}}").Profile == null,
+            "json: string version does not slip past the newer-version rejection");
+        bool verErrReported = false;
+        foreach (var err in ProfileIO.ImportProfile("{\"app\":\"hands\",\"version\":\"99\",\"profile\":{\"rules\":[]}}").Errors)
+            if (err.StartsWith("version: must be a number")) verErrReported = true;
+        Ok(verErrReported, "json: string version is reported");
+        Ok(ProfileIO.ImportProfile("{\"app\":\"hands\",\"version\":null,\"profile\":{\"rules\":[]}}").Profile != null,
+            "json: null version treated as absent");
         var bare = ProfileIO.ImportProfile("{\"name\":\"Bare\",\"rules\":[]}");
         Ok(bare.Profile != null && bare.Profile.Name == "Bare", "json: bare profile object accepted");
         var badRulesContainer = ProfileIO.ImportProfile("{\"name\":\"Bad\",\"rules\":\"corrupt\"}");
@@ -180,7 +207,7 @@ internal static class Tests
             if (err.StartsWith("rules: must be an array")) rulesContainerReported = true;
         Ok(rulesContainerReported, "json: non-array rules container is reported");
         bool nullRulesReported = false;
-        foreach (var err in ProfileIO.ImportProfile("{"name":"NullRules","rules":null}").Errors)
+        foreach (var err in ProfileIO.ImportProfile("{\"name\":\"NullRules\",\"rules\":null}").Errors)
             if (err.StartsWith("rules: must be an array")) nullRulesReported = true;
         Ok(nullRulesReported, "json: null rules container is reported");
         var env = ProfileIO.ImportProfile("{\"app\":\"hands\",\"version\":1,\"profile\":{\"name\":\"Env\",\"rules\":[]}}");

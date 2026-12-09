@@ -432,6 +432,14 @@
     if (errors.length > before) return null;
     var action = HC.normalizeAction(raw.action, errors);
     if (!action) return null;
+    /* enabled must not coerce: a present non-boolean (the string "false",
+       a 0) would silently turn a disabled rule ON, the opposite of what
+       the file says. Every other field is strict about types, so this one
+       is too. Absent/null keeps the default (enabled), matching how the
+       other optional fields treat null as absent. */
+    if (raw.enabled !== undefined && raw.enabled !== null && typeof raw.enabled !== 'boolean') {
+      errors.push('rule.enabled: must be a boolean'); return null;
+    }
     return {
       id: isStr(raw.id) ? raw.id : genId('rule'),
       name: typeof raw.name === 'string' ? raw.name : '',
@@ -540,6 +548,12 @@
     var inner = data;
     if (data.app !== undefined || data.profile !== undefined) {
       if (data.app !== 'hands') return { profile: null, errors: ['app: not a Hands profile file'] };
+      /* A version that is present but not a number (e.g. the string "99")
+         must not slip past the newer-version rejection below: the guard
+         fails closed instead of treating an unreadable version as current. */
+      if (data.version !== undefined && data.version !== null && typeof data.version !== 'number') {
+        return { profile: null, errors: ['version: must be a number'] };
+      }
       if (typeof data.version === 'number' && data.version > HC.formatVersion) {
         return { profile: null, errors: ['version: file version ' + data.version + ' is newer than supported ' + HC.formatVersion] };
       }
