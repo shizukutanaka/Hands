@@ -87,6 +87,7 @@
   "importedWithWarnings": "Profil importé, mais certaines entrées ont été ignorées : ",
   "importFailed": "Échec de l’importation : ",
   "storageLoadedWithWarnings": "Les profils enregistrés ont été restaurés, mais certaines entrées ont été ignorées : ",
+  "storageSaveFailed": "Impossible d'enregistrer les modifications (le stockage du navigateur n'a pas pu être écrit) : ",
   "shareCopied": "Lien de partage copié.",
   "sharePrompt": "Voici votre lien de partage — copiez-le :",
   "shareFailed": "Impossible de créer un lien de partage : ",

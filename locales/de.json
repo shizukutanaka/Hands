@@ -87,6 +87,7 @@
   "importedWithWarnings": "Profil importiert, aber einige Einträge wurden übersprungen: ",
   "importFailed": "Import fehlgeschlagen: ",
   "storageLoadedWithWarnings": "Gespeicherte Profile wurden wiederhergestellt, aber einige Einträge wurden übersprungen: ",
+  "storageSaveFailed": "Die Änderungen konnten nicht gespeichert werden (der Browserspeicher konnte nicht beschrieben werden): ",
   "shareCopied": "Freigabelink kopiert.",
   "sharePrompt": "Hier ist dein Freigabelink — kopiere ihn:",
   "shareFailed": "Freigabelink konnte nicht erstellt werden: ",

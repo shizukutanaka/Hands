@@ -944,6 +944,7 @@
     "importedWithWarnings": "プロファイルを読み込みましたが、一部を除外しました: ",
     "importFailed": "読み込みに失敗しました: ",
     "storageLoadedWithWarnings": "保存済みプロファイルを復元しましたが、一部を除外しました: ",
+    "storageSaveFailed": "保存に失敗しました（ブラウザの保存領域に書き込めませんでした）: ",
     "shareCopied": "共有リンクをコピーしました。",
     "sharePrompt": "共有リンクです。コピーして使ってください:",
     "shareFailed": "共有リンクを作れませんでした: ",
@@ -1054,6 +1055,7 @@
     "importedWithWarnings": "Profile imported, but some entries were skipped: ",
     "importFailed": "Import failed: ",
     "storageLoadedWithWarnings": "Saved profiles were restored, but some entries were skipped: ",
+    "storageSaveFailed": "Could not save your changes (the browser storage could not be written): ",
     "shareCopied": "Share link copied.",
     "sharePrompt": "Here is your share link — copy it:",
     "shareFailed": "Could not create a share link: ",
@@ -1164,6 +1166,7 @@
     "importedWithWarnings": "Perfil importado, pero se omitieron algunas entradas: ",
     "importFailed": "Error al importar: ",
     "storageLoadedWithWarnings": "Se restauraron los perfiles guardados, pero se omitieron algunas entradas: ",
+    "storageSaveFailed": "No se pudieron guardar los cambios (no se pudo escribir en el almacenamiento del navegador): ",
     "shareCopied": "Enlace de compartición copiado.",
     "sharePrompt": "Aquí está tu enlace de compartición; cópialo:",
     "shareFailed": "No se pudo crear un enlace de compartición: ",
@@ -1274,6 +1277,7 @@
     "importedWithWarnings": "Profil importiert, aber einige Einträge wurden übersprungen: ",
     "importFailed": "Import fehlgeschlagen: ",
     "storageLoadedWithWarnings": "Gespeicherte Profile wurden wiederhergestellt, aber einige Einträge wurden übersprungen: ",
+    "storageSaveFailed": "Die Änderungen konnten nicht gespeichert werden (der Browserspeicher konnte nicht beschrieben werden): ",
     "shareCopied": "Freigabelink kopiert.",
     "sharePrompt": "Hier ist dein Freigabelink — kopiere ihn:",
     "shareFailed": "Freigabelink konnte nicht erstellt werden: ",
@@ -1384,6 +1388,7 @@
     "importedWithWarnings": "Profil importé, mais certaines entrées ont été ignorées : ",
     "importFailed": "Échec de l’importation : ",
     "storageLoadedWithWarnings": "Les profils enregistrés ont été restaurés, mais certaines entrées ont été ignorées : ",
+    "storageSaveFailed": "Impossible d'enregistrer les modifications (le stockage du navigateur n'a pas pu être écrit) : ",
     "shareCopied": "Lien de partage copié.",
     "sharePrompt": "Voici votre lien de partage — copiez-le :",
     "shareFailed": "Impossible de créer un lien de partage : ",
@@ -1494,6 +1499,7 @@
     "importedWithWarnings": "Perfil importado, mas algumas entradas foram ignoradas: ",
     "importFailed": "Falha ao importar: ",
     "storageLoadedWithWarnings": "Os perfis salvos foram restaurados, mas algumas entradas foram ignoradas: ",
+    "storageSaveFailed": "Não foi possível salvar as alterações (não foi possível gravar no armazenamento do navegador): ",
     "shareCopied": "Link de compartilhamento copiado.",
     "sharePrompt": "Aqui está seu link de compartilhamento — copie-o:",
     "shareFailed": "Não foi possível criar um link de compartilhamento: ",
@@ -1604,6 +1610,7 @@
     "importedWithWarnings": "프로필을 가져왔지만 일부 항목은 제외되었습니다: ",
     "importFailed": "가져오기 실패: ",
     "storageLoadedWithWarnings": "저장된 프로필을 복원했지만 일부 항목은 제외되었습니다: ",
+    "storageSaveFailed": "변경 사항을 저장할 수 없습니다(브라우저 저장소에 쓸 수 없었습니다): ",
     "shareCopied": "공유 링크를 복사했습니다.",
     "sharePrompt": "공유 링크입니다. 복사해서 사용하세요:",
     "shareFailed": "공유 링크를 만들 수 없습니다: ",
@@ -1714,6 +1721,7 @@
     "importedWithWarnings": "配置文件已导入，但部分条目已跳过：",
     "importFailed": "导入失败：",
     "storageLoadedWithWarnings": "已恢复保存的配置文件，但部分条目已跳过：",
+    "storageSaveFailed": "无法保存更改（无法写入浏览器存储）：",
     "shareCopied": "共享链接已复制。",
     "sharePrompt": "这是共享链接，请复制使用：",
     "shareFailed": "无法创建共享链接：",
@@ -1756,6 +1764,7 @@
 
   var store = { profiles: [], activeId: null, padPresets: {} };
   var storageLoadErrors = [];
+  var storageSaveError = '';
   var engine = null;
 
   function uid(prefix) { return prefix + '-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e9).toString(36); }
@@ -1818,7 +1827,12 @@
   }
 
   function saveStore() {
-    try { localStorage.setItem(LS_KEY, JSON.stringify({ v: 1, lang: lang, profiles: store.profiles, activeId: store.activeId, padPresets: store.padPresets })); } catch (e) { /* storage unavailable: session-only */ }
+    try {
+      localStorage.setItem(LS_KEY, JSON.stringify({ v: 1, lang: lang, profiles: store.profiles, activeId: store.activeId, padPresets: store.padPresets }));
+      storageSaveError = '';
+    } catch (e) {
+      storageSaveError = (e && e.message) || 'storage unavailable';
+    }
   }
   function loadStore() {
     var raw = null, repaired = false;
@@ -1861,6 +1875,9 @@
   }
   function storageLoadResultText() {
     return storageLoadErrors.length ? t('storageLoadedWithWarnings') + storageLoadErrors.join(' / ') : '';
+  }
+  function storageSaveResultText() {
+    return storageSaveError ? t('storageSaveFailed') + storageSaveError : '';
   }
   /* Opened via a share link (#s=...): import the carried profile exactly
      like a JSON file import (added as a new profile and made active), or
@@ -2288,6 +2305,8 @@
       card.appendChild(sw); card.appendChild(main); card.appendChild(editBtn);
       list.appendChild(card);
     });
+    var saveResult = storageSaveResultText();
+    if (saveResult) $('profileErr').textContent = saveResult;
   }
 
   /* ---------------- rule editor ---------------- */
