@@ -212,6 +212,41 @@ internal static class Tests
         Ok(nullRulesReported, "json: null rules container is reported");
         var env = ProfileIO.ImportProfile("{\"app\":\"hands\",\"version\":1,\"profile\":{\"name\":\"Env\",\"rules\":[]}}");
         Ok(env.Profile != null && env.Profile.Name == "Env" && env.Errors.Count == 0, "json: envelope accepted");
+
+        /* import bounds (mirror of the HC bounds tests): oversize input
+           is refused with a reason, never truncated or parsed to death */
+        Ok(ProfileIO.MaxProfileRules == 1000, "bounds: rule cap is pinned");
+        Ok(ProfileIO.ImportMaxTextLength == 1000000, "bounds: text cap is pinned");
+        var manySb = new System.Text.StringBuilder("{\"name\":\"Many\",\"rules\":[");
+        for (int i = 0; i <= ProfileIO.MaxProfileRules; i++)
+        {
+            if (i > 0) manySb.Append(",");
+            manySb.Append("{\"id\":\"r").Append(i).Append("\",\"name\":\"r\",\"enabled\":true,\"trigger\":{\"kind\":\"press\",\"buttons\":[\"A\"]},\"action\":{\"kind\":\"keys\",\"keys\":[\"Ctrl\",\"C\"]}}");
+        }
+        manySb.Append("]}");
+        var overCap = ProfileIO.ImportProfile(manySb.ToString());
+        Ok(overCap.Profile == null, "bounds: a profile over the rule cap is refused");
+        bool capReported = false;
+        foreach (var err in overCap.Errors)
+            if (err.StartsWith("rules: too many rules")) capReported = true;
+        Ok(capReported, "bounds: rule cap refusal is reported");
+        var atCapSb = new System.Text.StringBuilder("{\"name\":\"Many\",\"rules\":[");
+        for (int i = 0; i < ProfileIO.MaxProfileRules; i++)
+        {
+            if (i > 0) atCapSb.Append(",");
+            atCapSb.Append("{\"id\":\"r").Append(i).Append("\",\"name\":\"r\",\"enabled\":true,\"trigger\":{\"kind\":\"press\",\"buttons\":[\"A\"]},\"action\":{\"kind\":\"keys\",\"keys\":[\"Ctrl\",\"C\"]}}");
+        }
+        atCapSb.Append("]}");
+        var atCap = ProfileIO.ImportProfile(atCapSb.ToString());
+        Ok(atCap.Profile != null && atCap.Profile.Rules.Count == ProfileIO.MaxProfileRules,
+            "bounds: a profile at the rule cap is accepted");
+        var bigText = "{\"name\":\"Big " + new string('x', ProfileIO.ImportMaxTextLength) + "\",\"rules\":[]}";
+        var bigRes = ProfileIO.ImportProfile(bigText);
+        Ok(bigRes.Profile == null, "bounds: text over the cap is refused before parsing");
+        bool bigReported = false;
+        foreach (var err in bigRes.Errors)
+            if (err.StartsWith("json: input is too large")) bigReported = true;
+        Ok(bigReported, "bounds: text cap refusal is reported");
     }
 
     /* ---------------- key map ---------------- */
