@@ -1887,7 +1887,17 @@
       store.profiles = [s];
       store.activeId = s.id;
     }
-    if (!activeProfile()) store.activeId = store.profiles[0].id;
+    if (!activeProfile()) {
+      // The stored selection points at a profile that is not in the store
+      // (deleted elsewhere, or the value was damaged). Falling back to the
+      // first profile is the only usable recovery, but it must not be
+      // silent: the next save would otherwise rewrite the stored selection
+      // without the user ever knowing it changed. This is a warning, not a
+      // load failure: the profiles themselves read fine, so saving stays
+      // allowed (unlike the storageLoadError cases above).
+      store.activeId = store.profiles[0].id;
+      storageLoadErrors.push('activeId: no profile matches the stored selection; the first profile was selected');
+    }
     if (repaired) saveStore();
   }
   function activeProfile() {
