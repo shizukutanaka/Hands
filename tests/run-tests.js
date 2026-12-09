@@ -592,6 +592,58 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
 
     const emptyStore = activeIdHarness({ v: 1, lang: 'ja', profiles: [], activeId: null, padPresets: {} });
     eq(emptyStore.api.storageWarnings(), [], 'storage activeId: an empty store with no selection is not a repoint and stays silent');
+
+    /* The stored selection can name a profile by a stored id that is not
+       a usable string (a number, a boolean, an empty string). Loading
+       regenerates that id, so the selection stops resolving even though
+       the profile it meant is right there. The selection must be kept on
+       that profile under its new id — not moved to the first profile
+       behind a warning claiming nothing matched. */
+    function rawProfiles() {
+      return [
+        { id: 'p-first', name: 'First', rules: [validRule] },
+        { id: 42, name: 'Numeric', rules: [validRule] }
+      ];
+    }
+    const numericId = activeIdHarness({ v: 1, lang: 'ja', profiles: rawProfiles(), activeId: 42, padPresets: {} });
+    ok(!numericId.thrown, 'storage activeId: loading a numeric-id selection does not throw');
+    const numericProfile = numericId.api.store.profiles[1];
+    eq(numericId.api.store.activeId, numericProfile.id,
+      'storage activeId: a selection naming a numeric id is kept on that profile under its regenerated id');
+    eq(numericId.api.storageWarnings(), [], 'storage activeId: a kept numeric-id selection produces no warning');
+    ok(numericId.writes.length > 0, 'storage activeId: the kept numeric-id selection is saved as a repair');
+    eq(JSON.parse(numericId.current()).activeId, numericProfile.id,
+      'storage activeId: the saved selection names the regenerated id');
+    eq(JSON.parse(numericId.current()).profiles[1].id, numericProfile.id,
+      'storage activeId: the saved profile carries the regenerated id');
+
+    [
+      ['a boolean id', true],
+      ['an empty-string id', '']
+    ].forEach(function (c) {
+      const profiles = [
+        { id: 'p-first', name: 'First', rules: [validRule] },
+        { id: c[1], name: 'Odd', rules: [validRule] }
+      ];
+      const h = activeIdHarness({ v: 1, lang: 'ja', profiles: profiles, activeId: c[1], padPresets: {} });
+      eq(h.api.store.activeId, h.api.store.profiles[1].id,
+        'storage activeId: a selection naming ' + c[0] + ' is kept on that profile');
+      eq(h.api.storageWarnings(), [], 'storage activeId: a kept selection naming ' + c[0] + ' produces no warning');
+    });
+
+    const stringForm = activeIdHarness({ v: 1, lang: 'ja', profiles: rawProfiles(), activeId: '42', padPresets: {} });
+    eq(stringForm.api.store.activeId, 'p-first',
+      'storage activeId: the string form of a numeric id does not claim the selection (the stored values disagree)');
+    ok(stringForm.api.storageWarnings().some(function (e) { return e.indexOf('activeId:') === 0; }),
+      'storage activeId: the string form of a numeric id is reported as an unmatched selection');
+
+    const dupNumeric = activeIdHarness({ v: 1, lang: 'ja', profiles: [
+      { id: 42, name: 'NumA', rules: [validRule] },
+      { id: 42, name: 'NumB', rules: [validRule] }
+    ], activeId: 42, padPresets: {} });
+    eq(dupNumeric.api.store.activeId, dupNumeric.api.store.profiles[0].id,
+      'storage activeId: duplicate numeric ids keep the selection on the first match');
+    eq(dupNumeric.api.storageWarnings(), [], 'storage activeId: duplicate numeric ids produce no warning when the selection is kept');
   }
 }
 

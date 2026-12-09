@@ -1851,7 +1851,7 @@
     }
   }
   function loadStore() {
-    var raw = null, repaired = false;
+    var raw = null, repaired = false, selectionTarget = null;
     storageLoadErrors = [];
     storageLoadError = '';
     try { raw = localStorage.getItem(LS_KEY); } catch (e) { storageLoadError = (e && e.message) || 'storage unavailable'; }
@@ -1869,7 +1869,18 @@
           store.profiles = [];
           data.profiles.forEach(function (p, index) {
             var normalized = HC.normalizeProfile(p);
-            if (normalized.profile) store.profiles.push(normalized.profile);
+            if (normalized.profile) {
+              store.profiles.push(normalized.profile);
+              if (!selectionTarget && p && typeof p === 'object'
+                && p.id !== undefined && p.id !== null && p.id === data.activeId
+                && normalized.profile.id !== p.id) {
+                // The stored selection names this profile by its stored
+                // id, but that id was not a usable string, so normalization
+                // replaced it and the selection would no longer resolve.
+                // Remember the profile so its selection can be kept below.
+                selectionTarget = normalized.profile;
+              }
+            }
             normalized.errors.forEach(function (err) {
               storageLoadErrors.push('profiles[' + index + ']: ' + err);
             });
@@ -1886,6 +1897,19 @@
       var s = starterProfile();
       store.profiles = [s];
       store.activeId = s.id;
+    }
+    if (selectionTarget && !activeProfile()) {
+      // The stored selection pointed at a profile whose stored id was not
+      // a usable string (a number, a boolean, an empty string), so the id
+      // was regenerated while loading and the selection stopped resolving.
+      // The profile itself is present and was the user's selection: keep
+      // it selected under its new id instead of moving the selection to
+      // the first profile. Nothing the user chose is overridden, so —
+      // unlike the fallback below — this stays silent; the repair is
+      // still saved, so the stored selection and the stored id agree
+      // again from the next load on.
+      store.activeId = selectionTarget.id;
+      repaired = true;
     }
     if (!activeProfile()) {
       // The stored selection points at a profile that is not in the store
