@@ -219,6 +219,18 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
   const en = HC.normalizeRule({ trigger: { kind: 'press', buttons: ['A'] }, action: { kind: 'none' } }, []);
   eq(en.action, { kind: 'none' }, 'norm: none action');
   eq(en.enabled, true, 'norm: enabled defaults to true');
+  /* enabled must not coerce: a present non-boolean would silently turn a
+     disabled rule on ("false"/0 mean false to a file's author). */
+  const enStrErr = [];
+  eq(HC.normalizeRule({ trigger: { kind: 'press', buttons: ['A'] }, action: KEYS, enabled: 'false' }, enStrErr), null,
+    'norm: enabled "false" (string) rejected, not coerced to true');
+  ok(enStrErr.some(function (e) { return e.indexOf('rule.enabled') === 0; }), 'norm: enabled type error is reported');
+  eq(HC.normalizeRule({ trigger: { kind: 'press', buttons: ['A'] }, action: KEYS, enabled: 0 }, []), null,
+    'norm: enabled 0 rejected, not coerced to true');
+  eq(HC.normalizeRule({ trigger: { kind: 'press', buttons: ['A'] }, action: KEYS, enabled: null }, []).enabled, true,
+    'norm: enabled null defaults to true (null is absent)');
+  eq(HC.normalizeRule({ trigger: { kind: 'press', buttons: ['A'] }, action: KEYS, enabled: false }, []).enabled, false,
+    'norm: enabled false honored');
 }
 
 /* ---- profiles & JSON ---- */
@@ -237,6 +249,16 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
   eq(HC.importProfile('not json {').profile, null, 'json: garbage rejected');
   eq(HC.importProfile('{"app":"other","version":1,"profile":{"rules":[]}}').profile, null, 'json: foreign app rejected');
   eq(HC.importProfile('{"app":"hands","version":99,"profile":{"rules":[]}}').profile, null, 'json: newer version rejected');
+  eq(HC.importProfile('{"app":"hands","version":"99","profile":{"rules":[]}}').profile, null,
+    'json: string version does not slip past the newer-version rejection');
+  ok(HC.importProfile('{"app":"hands","version":"99","profile":{"rules":[]}}').errors.some(function (e) { return e.indexOf('version: must be a number') === 0; }),
+    'json: string version is reported');
+  ok(HC.importProfile('{"app":"hands","version":null,"profile":{"rules":[]}}').profile !== null,
+    'json: null version treated as absent');
+  const disabledByString = HC.importProfile(JSON.stringify({ name: 'Off', rules: [Object.assign(rule('press', ['A']), { enabled: 'false' })] }));
+  eq(disabledByString.profile.rules, [], 'json: rule with enabled "false" is dropped, not silently enabled');
+  ok(disabledByString.errors.some(function (e) { return e.indexOf('rules[0]: rule.enabled') === 0; }),
+    'json: dropped enabled-coerced rule is reported');
   const bare = HC.importProfile(JSON.stringify({ name: 'Bare', rules: [rule('press', ['A'])] }));
   eq(bare.profile.rules.length, 1, 'json: bare profile object accepted');
   const badRulesContainer = HC.importProfile(JSON.stringify({ name: 'Bad', rules: 'corrupt' }));
@@ -348,6 +370,7 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
   eq(HC.decodeShareLink('#s=' + b64('this is not json')).profile, null, 'share: non-JSON payload rejected');
   eq(HC.decodeShareLink('#s=' + b64('{"app":"other","version":1,"profile":{"rules":[]}}')).profile, null, 'share: foreign app rejected');
   eq(HC.decodeShareLink('#s=' + b64('{"app":"hands","version":99,"profile":{"rules":[]}}')).profile, null, 'share: newer version rejected');
+  eq(HC.decodeShareLink('#s=' + b64('{"app":"hands","version":"99","profile":{"rules":[]}}')).profile, null, 'share: string version rejected');
   const badUtf8 = HC.decodeShareLink('#s=' + Buffer.from([0xff, 0xfe, 0xfd]).toString('base64url'));
   eq(badUtf8.profile, null, 'share: invalid UTF-8 payload rejected');
   ok(badUtf8.errors.length > 0, 'share: invalid UTF-8 produces a reason');

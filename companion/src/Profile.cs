@@ -251,6 +251,14 @@ namespace HandsCompanion
             var action = NormalizeAction(Get(raw, "action"), errors);
             if (action == null) return null;
             object enabledRaw = Get(raw, "enabled");
+            /* Same rule as HC.normalizeRule: a present non-boolean enabled
+               (the string "false", a 0) must not silently turn a disabled
+               rule on. Absent/null keeps the default (enabled). */
+            if (enabledRaw != null && !(enabledRaw is bool))
+            {
+                errors.Add("rule.enabled: must be a boolean");
+                return null;
+            }
             return new Rule
             {
                 Id = IsStr(Get(raw, "id")) ? (string)Get(raw, "id") : GenId("rule"),
@@ -378,6 +386,10 @@ namespace HandsCompanion
                 if (!(app is string) || (string)app != "hands")
                     return new ProfileResult { Profile = null, Errors = new List<string> { "app: not a Hands profile file" } };
                 object ver = Get(dict, "version");
+                /* Same guard as HC.importProfile: a present non-numeric
+                   version must not slip past the newer-version rejection. */
+                if (ver != null && !(ver is double))
+                    return new ProfileResult { Profile = null, Errors = new List<string> { "version: must be a number" } };
                 if (ver is double && (double)ver > FormatVersion)
                     return new ProfileResult { Profile = null, Errors = new List<string> { "version: file version " + (double)ver + " is newer than supported " + FormatVersion } };
                 inner = Get(dict, "profile");
