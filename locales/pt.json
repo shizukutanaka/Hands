@@ -87,6 +87,7 @@
   "importedWithWarnings": "Perfil importado, mas algumas entradas foram ignoradas: ",
   "importFailed": "Falha ao importar: ",
   "storageLoadedWithWarnings": "Os perfis salvos foram restaurados, mas algumas entradas foram ignoradas: ",
+  "storageSaveFailed": "Não foi possível salvar as alterações (não foi possível gravar no armazenamento do navegador): ",
   "shareCopied": "Link de compartilhamento copiado.",
   "sharePrompt": "Aqui está seu link de compartilhamento — copie-o:",
   "shareFailed": "Não foi possível criar um link de compartilhamento: ",

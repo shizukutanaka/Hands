@@ -367,15 +367,15 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
   const pm = html.match(/\/\* ---------------- state & persistence ---------------- \*\/([\s\S]*?)\n  \/\* Opened via a share link/);
   ok(!!pm, 'padPresets: persistence section extracted from index.html');
   if (pm) {
-    function persistenceHarness(saved) {
+    function persistenceHarness(saved, setItem) {
       const memory = { value: saved };
       const writes = [];
       const localStorage = {
         getItem: function (key) { return key === 'hands.studio.v1' ? memory.value : null; },
-        setItem: function (key, value) { writes.push(value); memory.value = value; }
+        setItem: setItem || function (key, value) { writes.push(value); memory.value = value; }
       };
       const boot = new Function('localStorage', 'HC', 'I18N', 't', 'lang',
-        '"use strict";' + pm[1] + '\nreturn { loadStore: loadStore, store: store, storageLoadResultText: storageLoadResultText, storageWarnings: function () { return storageLoadErrors; } };'
+        '"use strict";' + pm[1] + '\nreturn { loadStore: loadStore, saveStore: saveStore, store: store, storageLoadResultText: storageLoadResultText, storageSaveResultText: storageSaveResultText, storageWarnings: function () { return storageLoadErrors; } };'
       );
       return { api: boot(localStorage, HC, { ja: {} }, function (key) { return key; }, 'ja'), writes: writes };
     }
@@ -448,6 +448,24 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
     const clean = loadProfiles([{ id: 'p-clean', name: 'P', rules: [validRule] }], 'a clean profile');
     eq(clean.api.storageWarnings(), [], 'storage restore: clean profile has no warnings');
     eq(clean.api.storageLoadResultText(), '', 'storage restore: clean profile has no warning text');
+
+    let failSetItem = true;
+    const successfulWrites = [];
+    const save = persistenceHarness(null, function (key, value) {
+      if (failSetItem) throw new Error('simulated quota');
+      successfulWrites.push(value);
+    });
+    let saveThrown = null;
+    try { save.api.saveStore(); } catch (e) { saveThrown = e; }
+    ok(!saveThrown, 'storage save: setItem exception does not escape saveStore');
+    ok(save.api.storageSaveResultText().indexOf('storageSaveFailed') === 0,
+      'storage save: failure uses the localized failure prefix');
+    ok(save.api.storageSaveResultText().indexOf('simulated quota') >= 0,
+      'storage save: failure includes the exception message');
+    failSetItem = false;
+    save.api.saveStore();
+    eq(successfulWrites.length, 1, 'storage save: successful setItem writes once');
+    eq(save.api.storageSaveResultText(), '', 'storage save: successful save clears the failure text');
   }
 }
 
@@ -477,7 +495,7 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
     { encoding: 'utf8' }
   );
   ok(res.status === 0, 'locales: key sets, placeholders, and embedded bundle are valid');
-  ok(/locales: 8 locales, 108 keys each/.test(res.stdout || ''), 'locales: 8 locales x 108 keys');
+  ok(/locales: 8 locales, 109 keys each/.test(res.stdout || ''), 'locales: 8 locales x 109 keys');
 }
 
 console.log('hands core tests: ' + passed + ' passed, ' + failed + ' failed');
