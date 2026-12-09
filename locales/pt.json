@@ -88,6 +88,7 @@
   "importFailed": "Falha ao importar: ",
   "storageLoadedWithWarnings": "Os perfis salvos foram restaurados, mas algumas entradas foram ignoradas: ",
   "storageSaveFailed": "Não foi possível salvar as alterações (não foi possível gravar no armazenamento do navegador): ",
+  "storageLoadFailed": "Não foi possível carregar os perfis salvos (não foi possível ler o armazenamento do navegador). Para proteger os dados originais, o salvamento também está desativado nesta sessão: ",
   "shareCopied": "Link de compartilhamento copiado.",
   "sharePrompt": "Aqui está seu link de compartilhamento — copie-o:",
   "shareFailed": "Não foi possível criar um link de compartilhamento: ",

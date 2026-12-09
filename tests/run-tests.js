@@ -375,7 +375,7 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
         setItem: setItem || function (key, value) { writes.push(value); memory.value = value; }
       };
       const boot = new Function('localStorage', 'HC', 'I18N', 't', 'lang',
-        '"use strict";' + pm[1] + '\nreturn { loadStore: loadStore, saveStore: saveStore, store: store, storageLoadResultText: storageLoadResultText, storageSaveResultText: storageSaveResultText, storageWarnings: function () { return storageLoadErrors; } };'
+        '"use strict";' + pm[1] + '\nreturn { loadStore: loadStore, saveStore: saveStore, store: store, storageLoadResultText: storageLoadResultText, storageLoadFailedText: storageLoadFailedText, storageSaveResultText: storageSaveResultText, storageWarnings: function () { return storageLoadErrors; } };'
       );
       return { api: boot(localStorage, HC, { ja: {} }, function (key) { return key; }, 'ja'), writes: writes };
     }
@@ -466,6 +466,52 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
     save.api.saveStore();
     eq(successfulWrites.length, 1, 'storage save: successful setItem writes once');
     eq(save.api.storageSaveResultText(), '', 'storage save: successful save clears the failure text');
+
+    function storageHarness(localStorage) {
+      const boot = new Function('localStorage', 'HC', 'I18N', 't', 'lang',
+        '"use strict";' + pm[1] + '\nreturn { loadStore: loadStore, saveStore: saveStore, store: store, storageLoadResultText: storageLoadResultText, storageLoadFailedText: storageLoadFailedText, storageSaveResultText: storageSaveResultText, storageWarnings: function () { return storageLoadErrors; } };'
+      );
+      return boot(localStorage, HC, { ja: {} }, function (key) { return key; }, 'ja');
+    }
+
+    const unreadableWrites = [];
+    const unreadable = storageHarness({
+      getItem: function () { throw new Error('simulated access denied'); },
+      setItem: function (key, value) { unreadableWrites.push(value); }
+    });
+    let loadThrown = null;
+    try { unreadable.loadStore(); } catch (e) { loadThrown = e; }
+    ok(!loadThrown, 'storage load: getItem exception does not escape loadStore');
+    eq(unreadable.store.profiles.length, 1, 'storage load: unreadable storage still falls back to a starter profile');
+    eq(unreadable.storageWarnings(), [], 'storage load: getItem failure is not reported as a partial-restore warning');
+    eq(unreadable.storageLoadResultText(), '', 'storage load: getItem failure has no partial-restore warning text');
+    ok(unreadable.storageLoadFailedText().indexOf('storageLoadFailed') === 0,
+      'storage load: getItem failure uses the localized load-failure prefix');
+    ok(unreadable.storageLoadFailedText().indexOf('simulated access denied') >= 0,
+      'storage load: getItem failure includes the exception message');
+    unreadable.saveStore();
+    eq(unreadableWrites.length, 0, 'storage load: save after a failed load never overwrites the unreadable data');
+    ok(unreadable.storageSaveResultText().indexOf('storageSaveFailed') === 0,
+      'storage load: blocked save surfaces as a save failure');
+
+    const corruptOriginal = '{"v":1,"profiles":[{"id":"p-real","name":"Real","rules":[';
+    let corruptCurrent = corruptOriginal;
+    const corruptWrites = [];
+    const corrupt = storageHarness({
+      getItem: function () { return corruptCurrent; },
+      setItem: function (key, value) { corruptWrites.push(value); corruptCurrent = value; }
+    });
+    let corruptThrown = null;
+    try { corrupt.loadStore(); } catch (e) { corruptThrown = e; }
+    ok(!corruptThrown, 'storage load: corrupted JSON does not escape loadStore');
+    ok(corrupt.storageLoadFailedText().indexOf('storageLoadFailed') === 0,
+      'storage load: corrupted JSON uses the localized load-failure prefix');
+    corrupt.saveStore();
+    eq(corruptWrites.length, 0, 'storage load: save after a corrupted load never overwrites the stored data');
+    eq(corruptCurrent, corruptOriginal, 'storage load: corrupted stored value is preserved for recovery');
+
+    const healthy = loadProfiles([{ id: 'p-healthy', name: 'P', rules: [validRule] }], 'a clean profile for load-failure text');
+    eq(healthy.api.storageLoadFailedText(), '', 'storage load: successful load has no load-failure text');
   }
 }
 
@@ -495,7 +541,7 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
     { encoding: 'utf8' }
   );
   ok(res.status === 0, 'locales: key sets, placeholders, and embedded bundle are valid');
-  ok(/locales: 8 locales, 109 keys each/.test(res.stdout || ''), 'locales: 8 locales x 109 keys');
+  ok(/locales: 8 locales, 110 keys each/.test(res.stdout || ''), 'locales: 8 locales x 110 keys');
 }
 
 console.log('hands core tests: ' + passed + ' passed, ' + failed + ' failed');

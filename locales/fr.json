@@ -88,6 +88,7 @@
   "importFailed": "Échec de l’importation : ",
   "storageLoadedWithWarnings": "Les profils enregistrés ont été restaurés, mais certaines entrées ont été ignorées : ",
   "storageSaveFailed": "Impossible d'enregistrer les modifications (le stockage du navigateur n'a pas pu être écrit) : ",
+  "storageLoadFailed": "Impossible de charger les profils enregistrés (le stockage du navigateur n'a pas pu être lu). Pour protéger les données d'origine, l'enregistrement est également désactivé pour cette session : ",
   "shareCopied": "Lien de partage copié.",
   "sharePrompt": "Voici votre lien de partage — copiez-le :",
   "shareFailed": "Impossible de créer un lien de partage : ",
