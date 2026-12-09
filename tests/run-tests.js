@@ -552,6 +552,46 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
 
     const healthy = loadProfiles([{ id: 'p-healthy', name: 'P', rules: [validRule] }], 'a clean profile for load-failure text');
     eq(healthy.api.storageLoadFailedText(), '', 'storage load: successful load has no load-failure text');
+
+    function activeIdHarness(saved) {
+      return shapeHarness(JSON.stringify(saved));
+    }
+    function storedProfiles() {
+      return [
+        HC.normalizeProfile({ id: 'p-first', name: 'First', rules: [validRule] }).profile,
+        HC.normalizeProfile({ id: 'p-second', name: 'Second', rules: [validRule] }).profile
+      ];
+    }
+    [
+      ['a dangling id', 'p-deleted'],
+      ['a null selection', null],
+      ['a numeric selection', 42]
+    ].forEach(function (c) {
+      const h = activeIdHarness({ v: 1, lang: 'ja', profiles: storedProfiles(), activeId: c[1], padPresets: {} });
+      ok(!h.thrown, 'storage activeId: loading with ' + c[0] + ' does not throw');
+      eq(h.api.store.activeId, 'p-first', 'storage activeId: ' + c[0] + ' falls back to the first profile');
+      ok(h.api.storageWarnings().some(function (e) { return e.indexOf('activeId:') === 0; }),
+        'storage activeId: ' + c[0] + ' is reported instead of silently repointed');
+      ok(h.api.storageLoadResultText().indexOf('storageLoadedWithWarnings') === 0,
+        'storage activeId: ' + c[0] + ' surfaces through the localized warning text');
+      eq(h.api.storageLoadFailedText(), '', 'storage activeId: ' + c[0] + ' is a warning, not a load failure');
+      h.api.saveStore();
+      ok(h.writes.length > 0, 'storage activeId: save after ' + c[0] + ' is still allowed (profiles read fine)');
+      eq(JSON.parse(h.current()).activeId, 'p-first', 'storage activeId: the saved selection matches the reported fallback for ' + c[0]);
+    });
+
+    const missingKey = activeIdHarness({ v: 1, lang: 'ja', profiles: storedProfiles(), padPresets: {} });
+    ok(!missingKey.thrown, 'storage activeId: a missing activeId key does not throw');
+    eq(missingKey.api.store.activeId, 'p-first', 'storage activeId: a missing activeId key falls back to the first profile');
+    ok(missingKey.api.storageWarnings().some(function (e) { return e.indexOf('activeId:') === 0; }),
+      'storage activeId: a missing activeId key is reported');
+
+    const selected = activeIdHarness({ v: 1, lang: 'ja', profiles: storedProfiles(), activeId: 'p-second', padPresets: {} });
+    eq(selected.api.store.activeId, 'p-second', 'storage activeId: a valid stored selection is kept');
+    eq(selected.api.storageWarnings(), [], 'storage activeId: a valid stored selection produces no warning');
+
+    const emptyStore = activeIdHarness({ v: 1, lang: 'ja', profiles: [], activeId: null, padPresets: {} });
+    eq(emptyStore.api.storageWarnings(), [], 'storage activeId: an empty store with no selection is not a repoint and stays silent');
   }
 }
 
