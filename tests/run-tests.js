@@ -242,7 +242,7 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
   const n = HC.normalizeProfile(profile);
   eq(n.profile.rules.length, 2, 'profile: invalid rules dropped, valid kept');
   eq(n.errors.length, 1, 'profile: one error for the dropped rule');
-  const json = HC.exportProfile(n.profile);
+  const json = HC.exportProfile(n.profile).json;
   const back = HC.importProfile(json);
   eq(back.errors, [], 'json: round trip has no errors');
   eq(back.profile.rules, n.profile.rules, 'json: export/import round trip preserves rules');
@@ -285,7 +285,7 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
       'bounds: rule cap refusal is reported');
     /* a maximum-size profile's own export must stay under the text cap,
        so the two bounds can never reject a profile the app itself made */
-    const maxExport = HC.exportProfile(HC.normalizeProfile({ name: 'Max', rules: many.slice(0, HC.MAX_PROFILE_RULES) }).profile);
+    const maxExport = HC.exportProfile(HC.normalizeProfile({ name: 'Max', rules: many.slice(0, HC.MAX_PROFILE_RULES) }).profile).json;
     ok(maxExport.length <= HC.IMPORT_MAX_TEXT_LENGTH, 'bounds: max-size export fits the text cap');
     eq(HC.importProfile(maxExport).profile.rules.length, HC.MAX_PROFILE_RULES, 'bounds: max-size export re-imports');
     const bigText = JSON.stringify({ name: 'Big ' + 'x'.repeat(HC.IMPORT_MAX_TEXT_LENGTH), rules: [] });
@@ -319,6 +319,47 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
   ok(holdFires[0].ruleId !== holdFires[1].ruleId, 'profile ids: fired longpress rule ids are distinct');
 }
 
+/* ---- export reports normalization errors (import/share-link parity) ---- */
+{
+  /* exportProfile used to return only the text and discard
+     normalizeProfile's errors: a profile that failed normalization was
+     written out as "profile": null (a backup that only fails when it is
+     restored), and dropped rules/targets vanished from the file without
+     a word. It now returns { json, errors } like encodeShareLink. */
+  const notObject = HC.exportProfile(null);
+  eq(notObject.json, null, 'export: non-object profile produces no file');
+  ok(notObject.errors.some(function (e) { return e.indexOf('profile: not an object') === 0; }),
+    'export: non-object refusal is reported');
+
+  const many = [];
+  for (let i = 0; i < HC.MAX_PROFILE_RULES + 1; i++) many.push(rule('press', ['A']));
+  const overCap = HC.exportProfile({ name: 'Over', rules: many });
+  eq(overCap.json, null, 'export: profile over the rule cap produces no file');
+  ok(overCap.errors.some(function (e) { return e.indexOf('rules: too many rules') === 0; }),
+    'export: rule cap refusal is reported');
+
+  const mixed = HC.exportProfile({
+    name: 'Mixed',
+    rules: [rule('press', ['A']), { bogus: 1 }, rule('press', ['B'])]
+  });
+  ok(typeof mixed.json === 'string', 'export: partially valid profile still exports');
+  eq(mixed.errors.length, 1, 'export: the dropped rule is reported');
+  eq(JSON.parse(mixed.json).profile.rules.length, 2, 'export: file holds the surviving rules');
+  eq(HC.importProfile(mixed.json).profile.rules.length, 2, 'export: partial export re-imports');
+
+  const badTarget = HC.exportProfile({
+    name: 'T', rules: [rule('press', ['A'])],
+    target: { titleContains: 'x'.repeat(300) }
+  });
+  ok(typeof badTarget.json === 'string', 'export: invalid target still exports the profile');
+  ok(badTarget.errors.length >= 1, 'export: the dropped target is reported');
+  eq(JSON.parse(badTarget.json).profile.target, undefined, 'export: invalid target is absent from the file');
+
+  const clean = HC.exportProfile({ name: 'Clean', rules: [rule('press', ['A'])] });
+  eq(clean.errors, [], 'export: a clean profile reports no errors');
+  ok(clean.json.indexOf('"app": "hands"') >= 0, 'export: clean export is a Hands file');
+}
+
 /* ---- profile target filter (companion send-side filter) ---- */
 {
   const noTarget = HC.normalizeProfile({ name: 'Old', rules: [rule('press', ['A'])] });
@@ -333,7 +374,7 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
   eq(withTarget.profile.target, { titleContains: 'Notepad', processName: 'notepad' },
     'target: values trimmed, .exe stripped');
 
-  const roundTrip = HC.importProfile(HC.exportProfile(withTarget.profile));
+  const roundTrip = HC.importProfile(HC.exportProfile(withTarget.profile).json);
   eq(roundTrip.errors, [], 'target: export/import round trip has no errors');
   eq(roundTrip.profile.target, { titleContains: 'Notepad', processName: 'notepad' },
     'target: export/import round trip preserves target');
@@ -753,7 +794,7 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
     { encoding: 'utf8' }
   );
   ok(res.status === 0, 'locales: key sets, placeholders, and embedded bundle are valid');
-  ok(/locales: 8 locales, 110 keys each/.test(res.stdout || ''), 'locales: 8 locales x 110 keys');
+  ok(/locales: 8 locales, 112 keys each/.test(res.stdout || ''), 'locales: 8 locales x 112 keys');
 }
 
 console.log('hands core tests: ' + passed + ' passed, ' + failed + ' failed');

@@ -561,9 +561,23 @@
     return { profile: profile, errors: errors, regeneratedId: regeneratedId };
   };
 
+  /* Returns { json, errors }: json is the exported envelope text, or
+     null when the profile cannot be exported at all. This mirrors
+     encodeShareLink: normalization problems are reported, never silently
+     baked into a file. The previous shape returned only the text, so a
+     profile that failed normalization was written out as
+     "profile": null — a backup that only fails when it is restored —
+     and rules or a target the normalizer dropped vanished from the file
+     without a word, while importProfile (and the share link) report the
+     same losses. Partial problems still produce a file, with the losses
+     listed in errors, matching how a partial import is reported. */
   HC.exportProfile = function (profile) {
     var n = HC.normalizeProfile(profile);
-    return JSON.stringify({ app: 'hands', version: HC.formatVersion, profile: n.profile }, null, 2);
+    if (!n.profile) return { json: null, errors: n.errors };
+    return {
+      json: JSON.stringify({ app: 'hands', version: HC.formatVersion, profile: n.profile }, null, 2),
+      errors: n.errors
+    };
   };
 
   HC.importProfile = function (jsonText) {
@@ -1000,7 +1014,9 @@
     "errNeedStepKeys": "マクロの手順にキーが無いものがあります。",
     "imported": "プロファイルを読み込みました。",
     "importedWithWarnings": "プロファイルを読み込みましたが、一部を除外しました: ",
+    "exportedWithWarnings": "プロファイルを書き出しましたが、一部を除外しました: ",
     "importFailed": "読み込みに失敗しました: ",
+    "exportFailed": "書き出しに失敗しました: ",
     "storageLoadedWithWarnings": "保存済みプロファイルを復元しましたが、一部を除外しました: ",
     "storageSaveFailed": "保存に失敗しました（ブラウザの保存領域に書き込めませんでした）: ",
     "storageLoadFailed": "保存済みプロファイルを読み込めませんでした（ブラウザの保存領域から読み取れませんでした）。元のデータを守るため、このセッションでは保存も行いません: ",
@@ -1112,7 +1128,9 @@
     "errNeedStepKeys": "A macro step has no keys.",
     "imported": "Profile imported.",
     "importedWithWarnings": "Profile imported, but some entries were skipped: ",
+    "exportedWithWarnings": "Profile exported, but some entries were skipped: ",
     "importFailed": "Import failed: ",
+    "exportFailed": "Export failed: ",
     "storageLoadedWithWarnings": "Saved profiles were restored, but some entries were skipped: ",
     "storageSaveFailed": "Could not save your changes (the browser storage could not be written): ",
     "storageLoadFailed": "Could not load your saved profiles (the browser storage could not be read). To protect the original data, saving is also disabled for this session: ",
@@ -1224,7 +1242,9 @@
     "errNeedStepKeys": "Un paso de macro no tiene teclas.",
     "imported": "Perfil importado.",
     "importedWithWarnings": "Perfil importado, pero se omitieron algunas entradas: ",
+    "exportedWithWarnings": "Perfil exportado, pero se omitieron algunas entradas: ",
     "importFailed": "Error al importar: ",
+    "exportFailed": "Error al exportar: ",
     "storageLoadedWithWarnings": "Se restauraron los perfiles guardados, pero se omitieron algunas entradas: ",
     "storageSaveFailed": "No se pudieron guardar los cambios (no se pudo escribir en el almacenamiento del navegador): ",
     "storageLoadFailed": "No se pudieron cargar los perfiles guardados (no se pudo leer el almacenamiento del navegador). Para proteger los datos originales, el guardado también está desactivado durante esta sesión: ",
@@ -1336,7 +1356,9 @@
     "errNeedStepKeys": "Ein Makroschritt hat keine Tasten.",
     "imported": "Profil importiert.",
     "importedWithWarnings": "Profil importiert, aber einige Einträge wurden übersprungen: ",
+    "exportedWithWarnings": "Profil exportiert, aber einige Einträge wurden übersprungen: ",
     "importFailed": "Import fehlgeschlagen: ",
+    "exportFailed": "Export fehlgeschlagen: ",
     "storageLoadedWithWarnings": "Gespeicherte Profile wurden wiederhergestellt, aber einige Einträge wurden übersprungen: ",
     "storageSaveFailed": "Die Änderungen konnten nicht gespeichert werden (der Browserspeicher konnte nicht beschrieben werden): ",
     "storageLoadFailed": "Gespeicherte Profile konnten nicht geladen werden (der Browserspeicher konnte nicht gelesen werden). Zum Schutz der Originaldaten ist das Speichern in dieser Sitzung ebenfalls deaktiviert: ",
@@ -1448,7 +1470,9 @@
     "errNeedStepKeys": "Une étape de macro n’a pas de touches.",
     "imported": "Profil importé.",
     "importedWithWarnings": "Profil importé, mais certaines entrées ont été ignorées : ",
+    "exportedWithWarnings": "Profil exporté, mais certaines entrées ont été ignorées : ",
     "importFailed": "Échec de l’importation : ",
+    "exportFailed": "Échec de l’exportation : ",
     "storageLoadedWithWarnings": "Les profils enregistrés ont été restaurés, mais certaines entrées ont été ignorées : ",
     "storageSaveFailed": "Impossible d'enregistrer les modifications (le stockage du navigateur n'a pas pu être écrit) : ",
     "storageLoadFailed": "Impossible de charger les profils enregistrés (le stockage du navigateur n'a pas pu être lu). Pour protéger les données d'origine, l'enregistrement est également désactivé pour cette session : ",
@@ -1560,7 +1584,9 @@
     "errNeedStepKeys": "Uma etapa de macro não tem teclas.",
     "imported": "Perfil importado.",
     "importedWithWarnings": "Perfil importado, mas algumas entradas foram ignoradas: ",
+    "exportedWithWarnings": "Perfil exportado, mas algumas entradas foram ignoradas: ",
     "importFailed": "Falha ao importar: ",
+    "exportFailed": "Falha ao exportar: ",
     "storageLoadedWithWarnings": "Os perfis salvos foram restaurados, mas algumas entradas foram ignoradas: ",
     "storageSaveFailed": "Não foi possível salvar as alterações (não foi possível gravar no armazenamento do navegador): ",
     "storageLoadFailed": "Não foi possível carregar os perfis salvos (não foi possível ler o armazenamento do navegador). Para proteger os dados originais, o salvamento também está desativado nesta sessão: ",
@@ -1672,7 +1698,9 @@
     "errNeedStepKeys": "매크로 단계 중 키가 없는 것이 있습니다.",
     "imported": "프로필을 가져왔습니다.",
     "importedWithWarnings": "프로필을 가져왔지만 일부 항목은 제외되었습니다: ",
+    "exportedWithWarnings": "프로필을 내보냈지만 일부 항목은 제외되었습니다: ",
     "importFailed": "가져오기 실패: ",
+    "exportFailed": "내보내기 실패: ",
     "storageLoadedWithWarnings": "저장된 프로필을 복원했지만 일부 항목은 제외되었습니다: ",
     "storageSaveFailed": "변경 사항을 저장할 수 없습니다(브라우저 저장소에 쓸 수 없었습니다): ",
     "storageLoadFailed": "저장된 프로필을 불러올 수 없습니다(브라우저 저장소를 읽을 수 없었습니다). 원본 데이터를 보호하기 위해 이 세션에서는 저장도 비활성화됩니다: ",
@@ -1784,7 +1812,9 @@
     "errNeedStepKeys": "宏中有步骤未指定按键。",
     "imported": "配置文件已导入。",
     "importedWithWarnings": "配置文件已导入，但部分条目已跳过：",
+    "exportedWithWarnings": "配置文件已导出，但部分条目已跳过：",
     "importFailed": "导入失败：",
+    "exportFailed": "导出失败：",
     "storageLoadedWithWarnings": "已恢复保存的配置文件，但部分条目已跳过：",
     "storageSaveFailed": "无法保存更改（无法写入浏览器存储）：",
     "storageLoadFailed": "无法加载保存的配置文件（无法读取浏览器存储）。为保护原始数据，本次会话中也将禁用保存：",
@@ -2839,12 +2869,18 @@
     });
     $('exportBtn').addEventListener('click', function () {
       var p = activeProfile(); if (!p) return;
-      var blob = new Blob([HC.exportProfile(p)], { type: 'application/json' });
+      var res = HC.exportProfile(p);
+      if (!res.json) {
+        $('profileErr').textContent = t('exportFailed') + res.errors.join(' / ');
+        return;
+      }
+      var blob = new Blob([res.json], { type: 'application/json' });
       var a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
       a.download = 'hands-profile-' + p.name.replace(/[^\w\-]+/g, '_') + '.json';
       a.click();
       setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+      $('profileErr').textContent = res.errors.length ? t('exportedWithWarnings') + res.errors.join(' / ') : '';
     });
     $('importBtn').addEventListener('click', function () { $('importFile').click(); });
     $('importFile').addEventListener('change', function () {

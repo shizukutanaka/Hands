@@ -68,7 +68,7 @@ Hands は、単一ファイルの Web UI（`index.html`）と、それを包む 
 | 新規作成 | 空ルールのプロファイルを追加し、active にする。 | 「新規」。 | `index.html` `newProfileBtn`; `freshProfileId` |
 | 複製 | active プロファイルをコピーし、プロファイル id と各ルール id を新規採番して active にする。 | 「複製」。 | `index.html` `dupProfileBtn` |
 | 削除 | 2段階確認（3秒で解除）の後に active プロファイルを消す。最後の1件は消せない。 | 「削除」を2回押す。 | `index.html` `delProfileBtn`; `armConfirm` |
-| JSON export | active プロファイルを正規化して `{app,version,profile}` envelope の JSON としてダウンロードする。ファイル名はプロファイル名を sanitize した `hands-profile-*.json`。 | 「書き出し (JSON)」。 | `index.html` `exportBtn`; `HC.exportProfile` |
+| JSON export | active プロファイルを正規化して `{app,version,profile}` envelope の JSON としてダウンロードする。ファイル名はプロファイル名を sanitize した `hands-profile-*.json`。正規化で profile が作れない場合は理由を表示してダウンロードしない。一部ルールや target が除外された場合は書き出しつつ理由を表示する（`HC.exportProfile` は `{json, errors}` を返す）。 | 「書き出し (JSON)」。 | `index.html` `exportBtn`; `HC.exportProfile` |
 | JSON import | ファイルを読み、Hands envelope または裸の profile object を検証する。テキスト長（1,000,000文字）とルール件数（1,000件）の全体上限があり、超過は理由を表示して拒否する。`profile` が作れる場合は新しいプロファイル id を付けて追加し active にする。`profile` が null の致命的な不正では理由を表示し、既存プロファイルを変えない。一部ルールや target だけ不正な場合の部分的な結果については「プロファイル JSON と id の扱い」を参照。 | 「読み込み」から `.json` を選ぶ。 | `index.html` `importBtn`; `importFile`; `HC.importProfile` |
 | 共有リンク | export envelope を UTF-8 → base64url にして `#s=` fragment に載せ、URL を clipboard にコピーする。clipboard が使えなければ prompt で見せる。fragment 長の上限は8000文字。 | 「リンクで共有」。 | `index.html` `shareBtn`; `HC.encodeShareLink` |
 | 共有リンク import | `#s=` 付きで開くと payload を復号し、JSON import と同じ検証を経る。`profile` が作れる場合は新規プロファイルとして追加・active 化する。fragment は decode 前に address bar から外す。リンク自体が壊れて `profile` が null の場合は理由を表示し何も追加しない。部分的な不正時の扱いは JSON import と同じ。 | 共有された URL を開く。 | `index.html` `consumeShareLink`; `HC.decodeShareLink` |
