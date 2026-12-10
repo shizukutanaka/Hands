@@ -111,7 +111,7 @@ app.whenReady().then(async () => {
     check('rules survive reload', await run('document.querySelectorAll("#ruleList .rule-card").length === 6'));
 
     /* --- export shape (core, in page context) --- */
-    check('export JSON is a Hands file', await run('HC.exportProfile(JSON.parse(localStorage.getItem("hands.studio.v1")).profiles[0]).indexOf("\\"app\\": \\"hands\\"") >= 0'));
+    check('export JSON is a Hands file', await run('HC.exportProfile(JSON.parse(localStorage.getItem("hands.studio.v1")).profiles[0]).json.indexOf("\\"app\\": \\"hands\\"") >= 0'));
 
     /* --- share link: button produces a link; opening it imports the profile --- */
     check('share button exists', await run('!!document.getElementById("shareBtn")'));
