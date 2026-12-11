@@ -432,6 +432,14 @@
     if (errors.length > before) return null;
     var action = HC.normalizeAction(raw.action, errors);
     if (!action) return null;
+    /* enabled must not coerce: a present non-boolean (the string "false",
+       a 0) would silently turn a disabled rule ON, the opposite of what
+       the file says. Every other field is strict about types, so this one
+       is too. Absent/null keeps the default (enabled), matching how the
+       other optional fields treat null as absent. */
+    if (raw.enabled !== undefined && raw.enabled !== null && typeof raw.enabled !== 'boolean') {
+      errors.push('rule.enabled: must be a boolean'); return null;
+    }
     return {
       id: isStr(raw.id) ? raw.id : genId('rule'),
       name: typeof raw.name === 'string' ? raw.name : '',
@@ -478,17 +486,64 @@
     return errors.length > before ? null : target;
   };
 
+  /* Import bounds. Every nested collection already has a count bound
+     (action steps 1..64, trigger buttons at most 16, keys 1..8 per step)
+     and the share-link transport refuses payloads over
+     SHARE_FRAGMENT_MAX_LENGTH instead of truncating them; the profile as
+     a whole was the one unbounded input left, and an oversized file made
+     JSON.parse exhaust memory (the tab dies) instead of returning an
+     error. A hand-made profile is bounded by the hardware it maps: a
+     gamepad has ~17 buttons and there are 5 trigger kinds, and the
+     starter profile has 5 rules, so 1000 rules is roughly 200x headroom.
+     The count is also a runtime bound: the engine scans every rule on
+     every event. The text bound sits well above a maximum-size profile's
+     own export (1000 rules measure ~0.13M compact characters, ~0.35M
+     pretty-printed) and far below the ~100M-character inputs that crash
+     the parser. Over the bound is a refusal with a reason, never a
+     truncation, matching the share-link rule. */
+  HC.MAX_PROFILE_RULES = 1000;
+  HC.IMPORT_MAX_TEXT_LENGTH = 1000000;
+  /* Pre-read file-size bound for the import picker. In UTF-8 a single
+     UTF-16 code unit costs at most 3 bytes (BMP characters encode to
+     1-3 bytes; characters outside the BMP take 4 bytes but decode to a
+     surrogate pair = 2 UTF-16 units, still 2 bytes per unit), so a file
+     larger than IMPORT_MAX_TEXT_LENGTH * 3 bytes is guaranteed to
+     decode to more characters than the text cap and can be refused
+     before FileReader allocates anything. Smaller files are read and
+     judged by importProfile as before. */
+  HC.IMPORT_MAX_FILE_BYTES = HC.IMPORT_MAX_TEXT_LENGTH * 3;
+
   HC.normalizeProfile = function (raw) {
     var errors = [];
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
       return { profile: null, errors: ['profile: not an object'] };
     }
     var rules = [];
-    var rawRules = Array.isArray(raw.rules) ? raw.rules : [];
+    var rawRules = [];
+    // True when any id (the profile's own, or a surviving rule's) had to be
+    // regenerated because the stored value was not a usable string, or a
+    // duplicate rule id had to be replaced. Callers that persist the result
+    // (loadStore) use this to save the repair: genId is random, so an
+    // unsaved regenerated id would differ again on the next load.
+    var regeneratedId = false;
+    if (raw.rules !== undefined) {
+      if (!Array.isArray(raw.rules)) errors.push('rules: must be an array');
+      else rawRules = raw.rules;
+    }
+    /* A rule count over the bound is a property of the file as a whole,
+       like a newer format version, so it refuses the profile instead of
+       dropping rules one by one (which for a huge file would itself be
+       the resource exhaustion this bound exists to prevent). */
+    if (rawRules.length > HC.MAX_PROFILE_RULES) {
+      return { profile: null, errors: ['rules: too many rules (' + rawRules.length + ' > ' + HC.MAX_PROFILE_RULES + ')'] };
+    }
     for (var i = 0; i < rawRules.length; i++) {
       var rErrors = [];
       var r = HC.normalizeRule(rawRules[i], rErrors);
-      if (r) rules.push(r);
+      if (r) {
+        rules.push(r);
+        if (rawRules[i] && typeof rawRules[i] === 'object' && !isStr(rawRules[i].id)) regeneratedId = true;
+      }
       else errors.push('rules[' + i + ']: ' + rErrors.join('; '));
     }
     var reservedRuleIds = Object.create(null);
@@ -498,31 +553,61 @@
       if (usedRuleIds[rules[k].id]) {
         do { rules[k].id = genId('rule'); }
         while (usedRuleIds[rules[k].id] || reservedRuleIds[rules[k].id]);
+        regeneratedId = true;
       }
       usedRuleIds[rules[k].id] = true;
     }
+    var profileId;
+    if (isStr(raw.id)) profileId = raw.id;
+    else { profileId = genId('profile'); regeneratedId = true; }
     var profile = {
-      id: isStr(raw.id) ? raw.id : genId('profile'),
+      id: profileId,
       name: typeof raw.name === 'string' && raw.name ? raw.name : 'Profile',
       rules: rules
     };
     var target = HC.normalizeTarget(raw.target, errors);
     if (target) profile.target = target;
-    return { profile: profile, errors: errors };
+    return { profile: profile, errors: errors, regeneratedId: regeneratedId };
   };
 
+  /* Returns { json, errors }: json is the exported envelope text, or
+     null when the profile cannot be exported at all. This mirrors
+     encodeShareLink: normalization problems are reported, never silently
+     baked into a file. The previous shape returned only the text, so a
+     profile that failed normalization was written out as
+     "profile": null — a backup that only fails when it is restored —
+     and rules or a target the normalizer dropped vanished from the file
+     without a word, while importProfile (and the share link) report the
+     same losses. Partial problems still produce a file, with the losses
+     listed in errors, matching how a partial import is reported. */
   HC.exportProfile = function (profile) {
     var n = HC.normalizeProfile(profile);
-    return JSON.stringify({ app: 'hands', version: HC.formatVersion, profile: n.profile }, null, 2);
+    if (!n.profile) return { json: null, errors: n.errors };
+    return {
+      json: JSON.stringify({ app: 'hands', version: HC.formatVersion, profile: n.profile }, null, 2),
+      errors: n.errors
+    };
   };
 
   HC.importProfile = function (jsonText) {
+    /* Refuse before parsing: past this size JSON.parse spends memory
+       out of proportion to any real profile and can kill the tab
+       instead of returning an error. */
+    if (typeof jsonText === 'string' && jsonText.length > HC.IMPORT_MAX_TEXT_LENGTH) {
+      return { profile: null, errors: ['json: input is too large (' + jsonText.length + ' characters > ' + HC.IMPORT_MAX_TEXT_LENGTH + ' characters)'] };
+    }
     var data;
     try { data = JSON.parse(jsonText); } catch (e) { return { profile: null, errors: ['json: ' + e.message] }; }
     if (!data || typeof data !== 'object') return { profile: null, errors: ['json: not an object'] };
     var inner = data;
     if (data.app !== undefined || data.profile !== undefined) {
       if (data.app !== 'hands') return { profile: null, errors: ['app: not a Hands profile file'] };
+      /* A version that is present but not a number (e.g. the string "99")
+         must not slip past the newer-version rejection below: the guard
+         fails closed instead of treating an unreadable version as current. */
+      if (data.version !== undefined && data.version !== null && typeof data.version !== 'number') {
+        return { profile: null, errors: ['version: must be a number'] };
+      }
       if (typeof data.version === 'number' && data.version > HC.formatVersion) {
         return { profile: null, errors: ['version: file version ' + data.version + ' is newer than supported ' + HC.formatVersion] };
       }
@@ -937,7 +1022,13 @@
     "errNeedKeys": "キーを指定してください。",
     "errNeedStepKeys": "マクロの手順にキーが無いものがあります。",
     "imported": "プロファイルを読み込みました。",
+    "importedWithWarnings": "プロファイルを読み込みましたが、一部を除外しました: ",
+    "exportedWithWarnings": "プロファイルを書き出しましたが、一部を除外しました: ",
     "importFailed": "読み込みに失敗しました: ",
+    "exportFailed": "書き出しに失敗しました: ",
+    "storageLoadedWithWarnings": "保存済みプロファイルを復元しましたが、一部を除外しました: ",
+    "storageSaveFailed": "保存に失敗しました（ブラウザの保存領域に書き込めませんでした）: ",
+    "storageLoadFailed": "保存済みプロファイルを読み込めませんでした（ブラウザの保存領域から読み取れませんでした）。元のデータを守るため、このセッションでは保存も行いません: ",
     "shareCopied": "共有リンクをコピーしました。",
     "sharePrompt": "共有リンクです。コピーして使ってください:",
     "shareFailed": "共有リンクを作れませんでした: ",
@@ -1045,7 +1136,13 @@
     "errNeedKeys": "Specify the keys.",
     "errNeedStepKeys": "A macro step has no keys.",
     "imported": "Profile imported.",
+    "importedWithWarnings": "Profile imported, but some entries were skipped: ",
+    "exportedWithWarnings": "Profile exported, but some entries were skipped: ",
     "importFailed": "Import failed: ",
+    "exportFailed": "Export failed: ",
+    "storageLoadedWithWarnings": "Saved profiles were restored, but some entries were skipped: ",
+    "storageSaveFailed": "Could not save your changes (the browser storage could not be written): ",
+    "storageLoadFailed": "Could not load your saved profiles (the browser storage could not be read). To protect the original data, saving is also disabled for this session: ",
     "shareCopied": "Share link copied.",
     "sharePrompt": "Here is your share link — copy it:",
     "shareFailed": "Could not create a share link: ",
@@ -1153,7 +1250,13 @@
     "errNeedKeys": "Especifica las teclas.",
     "errNeedStepKeys": "Un paso de macro no tiene teclas.",
     "imported": "Perfil importado.",
+    "importedWithWarnings": "Perfil importado, pero se omitieron algunas entradas: ",
+    "exportedWithWarnings": "Perfil exportado, pero se omitieron algunas entradas: ",
     "importFailed": "Error al importar: ",
+    "exportFailed": "Error al exportar: ",
+    "storageLoadedWithWarnings": "Se restauraron los perfiles guardados, pero se omitieron algunas entradas: ",
+    "storageSaveFailed": "No se pudieron guardar los cambios (no se pudo escribir en el almacenamiento del navegador): ",
+    "storageLoadFailed": "No se pudieron cargar los perfiles guardados (no se pudo leer el almacenamiento del navegador). Para proteger los datos originales, el guardado también está desactivado durante esta sesión: ",
     "shareCopied": "Enlace de compartición copiado.",
     "sharePrompt": "Aquí está tu enlace de compartición; cópialo:",
     "shareFailed": "No se pudo crear un enlace de compartición: ",
@@ -1261,7 +1364,13 @@
     "errNeedKeys": "Gib die Tasten an.",
     "errNeedStepKeys": "Ein Makroschritt hat keine Tasten.",
     "imported": "Profil importiert.",
+    "importedWithWarnings": "Profil importiert, aber einige Einträge wurden übersprungen: ",
+    "exportedWithWarnings": "Profil exportiert, aber einige Einträge wurden übersprungen: ",
     "importFailed": "Import fehlgeschlagen: ",
+    "exportFailed": "Export fehlgeschlagen: ",
+    "storageLoadedWithWarnings": "Gespeicherte Profile wurden wiederhergestellt, aber einige Einträge wurden übersprungen: ",
+    "storageSaveFailed": "Die Änderungen konnten nicht gespeichert werden (der Browserspeicher konnte nicht beschrieben werden): ",
+    "storageLoadFailed": "Gespeicherte Profile konnten nicht geladen werden (der Browserspeicher konnte nicht gelesen werden). Zum Schutz der Originaldaten ist das Speichern in dieser Sitzung ebenfalls deaktiviert: ",
     "shareCopied": "Freigabelink kopiert.",
     "sharePrompt": "Hier ist dein Freigabelink — kopiere ihn:",
     "shareFailed": "Freigabelink konnte nicht erstellt werden: ",
@@ -1369,7 +1478,13 @@
     "errNeedKeys": "Indiquez les touches.",
     "errNeedStepKeys": "Une étape de macro n’a pas de touches.",
     "imported": "Profil importé.",
+    "importedWithWarnings": "Profil importé, mais certaines entrées ont été ignorées : ",
+    "exportedWithWarnings": "Profil exporté, mais certaines entrées ont été ignorées : ",
     "importFailed": "Échec de l’importation : ",
+    "exportFailed": "Échec de l’exportation : ",
+    "storageLoadedWithWarnings": "Les profils enregistrés ont été restaurés, mais certaines entrées ont été ignorées : ",
+    "storageSaveFailed": "Impossible d'enregistrer les modifications (le stockage du navigateur n'a pas pu être écrit) : ",
+    "storageLoadFailed": "Impossible de charger les profils enregistrés (le stockage du navigateur n'a pas pu être lu). Pour protéger les données d'origine, l'enregistrement est également désactivé pour cette session : ",
     "shareCopied": "Lien de partage copié.",
     "sharePrompt": "Voici votre lien de partage — copiez-le :",
     "shareFailed": "Impossible de créer un lien de partage : ",
@@ -1477,7 +1592,13 @@
     "errNeedKeys": "Especifique as teclas.",
     "errNeedStepKeys": "Uma etapa de macro não tem teclas.",
     "imported": "Perfil importado.",
+    "importedWithWarnings": "Perfil importado, mas algumas entradas foram ignoradas: ",
+    "exportedWithWarnings": "Perfil exportado, mas algumas entradas foram ignoradas: ",
     "importFailed": "Falha ao importar: ",
+    "exportFailed": "Falha ao exportar: ",
+    "storageLoadedWithWarnings": "Os perfis salvos foram restaurados, mas algumas entradas foram ignoradas: ",
+    "storageSaveFailed": "Não foi possível salvar as alterações (não foi possível gravar no armazenamento do navegador): ",
+    "storageLoadFailed": "Não foi possível carregar os perfis salvos (não foi possível ler o armazenamento do navegador). Para proteger os dados originais, o salvamento também está desativado nesta sessão: ",
     "shareCopied": "Link de compartilhamento copiado.",
     "sharePrompt": "Aqui está seu link de compartilhamento — copie-o:",
     "shareFailed": "Não foi possível criar um link de compartilhamento: ",
@@ -1585,7 +1706,13 @@
     "errNeedKeys": "키를 지정하세요.",
     "errNeedStepKeys": "매크로 단계 중 키가 없는 것이 있습니다.",
     "imported": "프로필을 가져왔습니다.",
+    "importedWithWarnings": "프로필을 가져왔지만 일부 항목은 제외되었습니다: ",
+    "exportedWithWarnings": "프로필을 내보냈지만 일부 항목은 제외되었습니다: ",
     "importFailed": "가져오기 실패: ",
+    "exportFailed": "내보내기 실패: ",
+    "storageLoadedWithWarnings": "저장된 프로필을 복원했지만 일부 항목은 제외되었습니다: ",
+    "storageSaveFailed": "변경 사항을 저장할 수 없습니다(브라우저 저장소에 쓸 수 없었습니다): ",
+    "storageLoadFailed": "저장된 프로필을 불러올 수 없습니다(브라우저 저장소를 읽을 수 없었습니다). 원본 데이터를 보호하기 위해 이 세션에서는 저장도 비활성화됩니다: ",
     "shareCopied": "공유 링크를 복사했습니다.",
     "sharePrompt": "공유 링크입니다. 복사해서 사용하세요:",
     "shareFailed": "공유 링크를 만들 수 없습니다: ",
@@ -1693,7 +1820,13 @@
     "errNeedKeys": "请指定按键。",
     "errNeedStepKeys": "宏中有步骤未指定按键。",
     "imported": "配置文件已导入。",
+    "importedWithWarnings": "配置文件已导入，但部分条目已跳过：",
+    "exportedWithWarnings": "配置文件已导出，但部分条目已跳过：",
     "importFailed": "导入失败：",
+    "exportFailed": "导出失败：",
+    "storageLoadedWithWarnings": "已恢复保存的配置文件，但部分条目已跳过：",
+    "storageSaveFailed": "无法保存更改（无法写入浏览器存储）：",
+    "storageLoadFailed": "无法加载保存的配置文件（无法读取浏览器存储）。为保护原始数据，本次会话中也将禁用保存：",
     "shareCopied": "共享链接已复制。",
     "sharePrompt": "这是共享链接，请复制使用：",
     "shareFailed": "无法创建共享链接：",
@@ -1735,6 +1868,9 @@
   KB.forEach(function (k, i) { KB_BY_CODE[k.code] = 'k' + i; });
 
   var store = { profiles: [], activeId: null, padPresets: {} };
+  var storageLoadErrors = [];
+  var storageLoadError = '';
+  var storageSaveError = '';
   var engine = null;
 
   function uid(prefix) { return prefix + '-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e9).toString(36); }
@@ -1797,35 +1933,114 @@
   }
 
   function saveStore() {
-    try { localStorage.setItem(LS_KEY, JSON.stringify({ v: 1, lang: lang, profiles: store.profiles, activeId: store.activeId, padPresets: store.padPresets })); } catch (e) { /* storage unavailable: session-only */ }
+    if (storageLoadError) {
+      // The stored data could not be read at load time. Never overwrite it
+      // with this session's fallback state: that would silently destroy
+      // profiles the user may still be able to recover.
+      storageSaveError = storageLoadError;
+      return;
+    }
+    try {
+      localStorage.setItem(LS_KEY, JSON.stringify({ v: 1, lang: lang, profiles: store.profiles, activeId: store.activeId, padPresets: store.padPresets }));
+      storageSaveError = '';
+    } catch (e) {
+      storageSaveError = (e && e.message) || 'storage unavailable';
+    }
   }
   function loadStore() {
-    var raw = null, repaired = false;
-    try { raw = localStorage.getItem(LS_KEY); } catch (e) { /* ignore */ }
+    var raw = null, repaired = false, selectionTarget = null, regeneratedId = false;
+    storageLoadErrors = [];
+    storageLoadError = '';
+    try { raw = localStorage.getItem(LS_KEY); } catch (e) { storageLoadError = (e && e.message) || 'storage unavailable'; }
     if (raw) {
       try {
         var data = JSON.parse(raw);
-        if (data && Array.isArray(data.profiles) && data.profiles.length) {
-          store.profiles = data.profiles.map(function (p) { return HC.normalizeProfile(p).profile; }).filter(Boolean);
+        if (!data || typeof data !== 'object' || Array.isArray(data)) {
+          // Parses as JSON but is not a store object at all. Treat it like
+          // unreadable data: surface the failure and never let a later save
+          // overwrite the stored value with this session's fallback state.
+          storageLoadError = 'stored data is not an object';
+        } else if (!Array.isArray(data.profiles)) {
+          storageLoadError = 'stored profiles are missing or not an array';
+        } else {
+          store.profiles = [];
+          data.profiles.forEach(function (p, index) {
+            var normalized = HC.normalizeProfile(p);
+            if (normalized.profile) {
+              if (normalized.regeneratedId) regeneratedId = true;
+              store.profiles.push(normalized.profile);
+              if (!selectionTarget && p && typeof p === 'object'
+                && p.id !== undefined && p.id !== null && p.id === data.activeId
+                && normalized.profile.id !== p.id) {
+                // The stored selection names this profile by its stored
+                // id, but that id was not a usable string, so normalization
+                // replaced it and the selection would no longer resolve.
+                // Remember the profile so its selection can be kept below.
+                selectionTarget = normalized.profile;
+              }
+            }
+            normalized.errors.forEach(function (err) {
+              storageLoadErrors.push('profiles[' + index + ']: ' + err);
+            });
+          });
           store.activeId = data.activeId;
           var padPresets = normalizePadPresets(data.padPresets);
           store.padPresets = padPresets.presets;
           if (data.lang && I18N[data.lang]) lang = data.lang;
-          repaired = uniquifyProfileIds(store.profiles) || padPresets.changed;
+          // A regenerated id is a repair like any other: if it is not
+          // saved, the next load regenerates a different random id again,
+          // so stored references to the profile (or its rules) can never
+          // settle. This applies whether or not the profile is selected.
+          repaired = regeneratedId || uniquifyProfileIds(store.profiles) || padPresets.changed;
         }
-      } catch (e) { /* corrupted storage: fall through to starter */ }
+      } catch (e) { storageLoadError = (e && e.message) || 'storage unavailable'; }
     }
     if (!store.profiles.length) {
       var s = starterProfile();
       store.profiles = [s];
       store.activeId = s.id;
     }
-    if (!activeProfile()) store.activeId = store.profiles[0].id;
+    if (selectionTarget && !activeProfile()) {
+      // The stored selection pointed at a profile whose stored id was not
+      // a usable string (a number, a boolean, an empty string), so the id
+      // was regenerated while loading and the selection stopped resolving.
+      // The profile itself is present and was the user's selection: keep
+      // it selected under its new id instead of moving the selection to
+      // the first profile. Nothing the user chose is overridden, so —
+      // unlike the fallback below — this stays silent; the repair is
+      // still saved, so the stored selection and the stored id agree
+      // again from the next load on.
+      store.activeId = selectionTarget.id;
+      repaired = true;
+    }
+    if (!activeProfile()) {
+      // The stored selection points at a profile that is not in the store
+      // (deleted elsewhere, or the value was damaged). Falling back to the
+      // first profile is the only usable recovery, but it must not be
+      // silent: the next save would otherwise rewrite the stored selection
+      // without the user ever knowing it changed. This is a warning, not a
+      // load failure: the profiles themselves read fine, so saving stays
+      // allowed (unlike the storageLoadError cases above).
+      store.activeId = store.profiles[0].id;
+      storageLoadErrors.push('activeId: no profile matches the stored selection; the first profile was selected');
+    }
     if (repaired) saveStore();
   }
   function activeProfile() {
     for (var i = 0; i < store.profiles.length; i++) if (store.profiles[i].id === store.activeId) return store.profiles[i];
     return null;
+  }
+  function importResultText(res) {
+    return res.errors.length ? t('importedWithWarnings') + res.errors.join(' / ') : t('imported');
+  }
+  function storageLoadResultText() {
+    return storageLoadErrors.length ? t('storageLoadedWithWarnings') + storageLoadErrors.join(' / ') : '';
+  }
+  function storageLoadFailedText() {
+    return storageLoadError ? t('storageLoadFailed') + storageLoadError : '';
+  }
+  function storageSaveResultText() {
+    return storageSaveError ? t('storageSaveFailed') + storageSaveError : '';
   }
   /* Opened via a share link (#s=...): import the carried profile exactly
      like a JSON file import (added as a new profile and made active), or
@@ -1842,7 +2057,7 @@
       store.profiles.push(res.profile);
       store.activeId = res.profile.id;
       saveStore(); rebuildEngine(); renderRules(); closeEditor();
-      $('profileErr').textContent = t('imported');
+      $('profileErr').textContent = importResultText(res);
     } else {
       $('profileErr').textContent = t('shareLoadFailed') + res.errors.join(' / ');
     }
@@ -2253,6 +2468,8 @@
       card.appendChild(sw); card.appendChild(main); card.appendChild(editBtn);
       list.appendChild(card);
     });
+    var saveResult = storageSaveResultText();
+    if (saveResult) $('profileErr').textContent = saveResult;
   }
 
   /* ---------------- rule editor ---------------- */
@@ -2597,6 +2814,8 @@
     });
     applyI18n();
     rebuildEngine();
+    if (storageLoadError) $('profileErr').textContent = storageLoadFailedText();
+    else if (storageLoadErrors.length) $('profileErr').textContent = storageLoadResultText();
     renderPads();
     renderRules();
 
@@ -2659,17 +2878,28 @@
     });
     $('exportBtn').addEventListener('click', function () {
       var p = activeProfile(); if (!p) return;
-      var blob = new Blob([HC.exportProfile(p)], { type: 'application/json' });
+      var res = HC.exportProfile(p);
+      if (!res.json) {
+        $('profileErr').textContent = t('exportFailed') + res.errors.join(' / ');
+        return;
+      }
+      var blob = new Blob([res.json], { type: 'application/json' });
       var a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
       a.download = 'hands-profile-' + p.name.replace(/[^\w\-]+/g, '_') + '.json';
       a.click();
       setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+      $('profileErr').textContent = res.errors.length ? t('exportedWithWarnings') + res.errors.join(' / ') : '';
     });
     $('importBtn').addEventListener('click', function () { $('importFile').click(); });
     $('importFile').addEventListener('change', function () {
       var file = $('importFile').files[0];
       if (!file) return;
+      if (file.size > HC.IMPORT_MAX_FILE_BYTES) {
+        $('profileErr').textContent = t('importFailed') + 'json: input is too large (' + file.size + ' bytes > ' + HC.IMPORT_MAX_FILE_BYTES + ' bytes)';
+        $('importFile').value = '';
+        return;
+      }
       var reader = new FileReader();
       reader.onload = function () {
         var res = HC.importProfile(String(reader.result));
@@ -2678,7 +2908,7 @@
           store.profiles.push(res.profile);
           store.activeId = res.profile.id;
           saveStore(); rebuildEngine(); renderRules(); closeEditor();
-          $('profileErr').textContent = t('imported');
+          $('profileErr').textContent = importResultText(res);
         } else {
           $('profileErr').textContent = t('importFailed') + res.errors.join(' / ');
         }

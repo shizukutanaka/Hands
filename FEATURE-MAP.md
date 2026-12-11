@@ -8,7 +8,7 @@ Hands は、単一ファイルの Web UI（`index.html`）と、それを包む 
 
 - 画面: ルーティングを持たない単一ページ画面を **1件** と数える。`index.html` 内の `<section class="panel">` は **4件**（`devicesPanel` / `outputPanel` / `rulesPanel` / 条件表示の `editor`）。
 - 静的 UI コントロール: `<script>` より前の HTML マークアップに書かれた `<button>` **15件**、`<select>` **4件**、`<input>` **9件**、合計 **28件**。ルールカード、デバイスプリセット選択、ボタン picker、マクロ手順など JavaScript がデータ件数に応じて生成する可変コントロールはこの数に入れていない。
-- 表示言語: `locales/manifest.json` の **8件**。各言語ファイルとも **106キー**（`node tools/build-locales.js --check` の実測出力と一致）。
+- 表示言語: `locales/manifest.json` の **8件**。各言語ファイルとも **108キー**（`node tools/build-locales.js --check` の実測出力と一致）。
 - デバイスプリセット: `HC.DEVICE_PRESETS` の **4件**（Quest 3 Touch 左右、standard、generic）。
 - トリガー種別: `HC.TRIGGER_KINDS` / companion `ProfileIO.TriggerKinds` に共通する **5件**。アクション種別: `HC.ACTION_KINDS` / companion `ProfileIO.ActionKinds` に共通する **3件**。
 - キーボードテストボタン: `KB` 配列の **8件**（A S D F J K L ;）。これはアプリ機能を呼ぶショートカットではなく、コントローラ代わりの仮想入力ボタンとして数える。
@@ -68,8 +68,8 @@ Hands は、単一ファイルの Web UI（`index.html`）と、それを包む 
 | 新規作成 | 空ルールのプロファイルを追加し、active にする。 | 「新規」。 | `index.html` `newProfileBtn`; `freshProfileId` |
 | 複製 | active プロファイルをコピーし、プロファイル id と各ルール id を新規採番して active にする。 | 「複製」。 | `index.html` `dupProfileBtn` |
 | 削除 | 2段階確認（3秒で解除）の後に active プロファイルを消す。最後の1件は消せない。 | 「削除」を2回押す。 | `index.html` `delProfileBtn`; `armConfirm` |
-| JSON export | active プロファイルを正規化して `{app,version,profile}` envelope の JSON としてダウンロードする。ファイル名はプロファイル名を sanitize した `hands-profile-*.json`。 | 「書き出し (JSON)」。 | `index.html` `exportBtn`; `HC.exportProfile` |
-| JSON import | ファイルを読み、Hands envelope または裸の profile object を検証する。`profile` が作れる場合は新しいプロファイル id を付けて追加し active にする。`profile` が null の致命的な不正では理由を表示し、既存プロファイルを変えない。一部ルールや target だけ不正な場合の部分的な結果については「プロファイル JSON と id の扱い」を参照。 | 「読み込み」から `.json` を選ぶ。 | `index.html` `importBtn`; `importFile`; `HC.importProfile` |
+| JSON export | active プロファイルを正規化して `{app,version,profile}` envelope の JSON としてダウンロードする。ファイル名はプロファイル名を sanitize した `hands-profile-*.json`。正規化で profile が作れない場合は理由を表示してダウンロードしない。一部ルールや target が除外された場合は書き出しつつ理由を表示する（`HC.exportProfile` は `{json, errors}` を返す）。 | 「書き出し (JSON)」。 | `index.html` `exportBtn`; `HC.exportProfile` |
+| JSON import | ファイルを読み、Hands envelope または裸の profile object を検証する。テキスト長（1,000,000文字）とルール件数（1,000件）の全体上限があり、超過は理由を表示して拒否する。`profile` が作れる場合は新しいプロファイル id を付けて追加し active にする。`profile` が null の致命的な不正では理由を表示し、既存プロファイルを変えない。一部ルールや target だけ不正な場合の部分的な結果については「プロファイル JSON と id の扱い」を参照。 | 「読み込み」から `.json` を選ぶ。 | `index.html` `importBtn`; `importFile`; `HC.importProfile` |
 | 共有リンク | export envelope を UTF-8 → base64url にして `#s=` fragment に載せ、URL を clipboard にコピーする。clipboard が使えなければ prompt で見せる。fragment 長の上限は8000文字。 | 「リンクで共有」。 | `index.html` `shareBtn`; `HC.encodeShareLink` |
 | 共有リンク import | `#s=` 付きで開くと payload を復号し、JSON import と同じ検証を経る。`profile` が作れる場合は新規プロファイルとして追加・active 化する。fragment は decode 前に address bar から外す。リンク自体が壊れて `profile` が null の場合は理由を表示し何も追加しない。部分的な不正時の扱いは JSON import と同じ。 | 共有された URL を開く。 | `index.html` `consumeShareLink`; `HC.decodeShareLink` |
 | target filter 入力 | companion が送信先を絞るための `titleContains` / `processName` をプロファイルに保存する。両方空なら filter なし。不正値はエラー表示して保存しない。Web UI 自身はキーを送らないため、ここではデータ編集だけを行う。 | 「送信先の絞り込み（コンパニオン用）」の2欄。 | `index.html` `targetTitle`; `targetProcess`; `applyTargetFromInputs`; `HC.normalizeTarget` |
@@ -149,11 +149,13 @@ export が作る通常形は次の envelope です。`version` は現行 **1** �
 }
 ```
 
-`target` は optional です。import はこの envelope に加えて、`{"id":...,"name":...,"rules":[...]}` 形の裸の profile object も受け取ります。envelope らしき入力で `app` が `hands` ではない場合、または `version` が1より新しい場合は拒否します。
+`target` は optional です。import はこの envelope に加えて、`{"id":...,"name":...,"rules":[...]}` 形の裸の profile object も受け取ります。`rules` は省略時空配列として扱いますが、指定されている場合は配列だけを受け取ります。envelope らしき入力で `app` が `hands` ではない場合、または `version` が1より新しい場合は拒否します。`version` が数値でない場合（文字列 `"99"` など）も、検査をすり抜けさせず拒否します。
+
+プロファイル全体にも上限があります（`HC.MAX_PROFILE_RULES` / `HC.IMPORT_MAX_TEXT_LENGTH`、companion は `ProfileIO.MaxProfileRules` / `ProfileIO.ImportMaxTextLength`）。import テキストが1,000,000文字を超える場合は parse 前に `json: input is too large` で拒否し、`rules` が1,000件を超える場合は `rules: too many rules` でプロファイル全体を拒否します（切り詰めはしません。共有リンクが超過を拒否する流儀と同じです）。上限の根拠: ネストしたコレクションには全て件数上限があり（steps 1..64、ボタン最大16、キー1..8）、プロファイル全体だけが無制限でした。手作りプロファイルはマッピング先ハードウェア（ボタン約17個・trigger 5種）に縛られ、starter は5件なので1,000件は約200倍の余裕です。件数はエンジンがイベントごとに全ルールを走査する実行時コストの上限でもあります。テキスト上限は最大規模プロファイル自身の export（1,000件で約0.35M文字）の十分上に置き、parse がメモリを使い切ってタブごと死ぬ規模（実測で約100M文字級）より十分下に置いています。
 
 ### 正規化エラーと部分プロファイル
 
-`normalizeProfile` / `importProfile` は、root object 自体が読めれば `profile` を返しつつ、不正なルールを落として `errors` に理由を入れます。不正な `target` もプロファイル全体を null にはせず、target なしの profile になります。現行 Web UI の JSON import と共有リンク import は `res.profile` の有無だけで成功を判定するため、この部分プロファイルも取り込み、`errors` を利用者向けには表示しません。localStorage 読込でも同じ正規化結果の `errors` は使われません。
+`normalizeProfile` / `importProfile` は、root object 自体が読めれば `profile` を返しつつ、不正なルールを落として `errors` に理由を入れます。例外はプロファイル全体の上限（テキスト長とルール件数、上記）で、この場合はファイル全体の性質なので `profile` は null になり理由だけが返ります。`rules` が配列でない場合も `rules: must be an array` を `errors` に入れ、ルールを推測で作りません。不正な `target` もプロファイル全体を null にはせず、target なしの profile になります。Web UI の JSON import と共有リンク import は `res.profile` が作れる場合この部分プロファイルを取り込みますが、`errors` があれば警告として理由を表示します。localStorage 読込でも同じ正規化結果の `errors` を `profiles[<index>]: ` 付きで集め、起動時に警告として理由を表示します。
 
 対照的に companion は起動時に `loaded.Errors.Count > 0` を拒否するため、Web UI では部分的に取り込めるファイルでも companion が起動しない場合があります。companion は有効なルールだけを適用する partial start をしません。
 
@@ -188,7 +190,7 @@ export が作る通常形は次の envelope です。`version` は現行 **1** �
 
 ### id と保存データ
 
-- rule の `id` は省略・非文字列・空文字列なら採番されます。`enabled` は省略時 true、`name` は省略または非文字列なら空文字列です。profile の `id` も省略・非文字列・空文字列なら採番、`name` は省略・非文字列・空文字列時 `Profile` になります。
+- rule の `id` は省略・非文字列・空文字列なら採番されます。`enabled` は省略時（null も省略扱い）true ですが、boolean でない値（文字列 `"false"` や `0`）が指定された場合は黙って true に化けさせず、そのルールを理由付きで落とします（JS / companion 共通）。`name` は省略または非文字列なら空文字列です。profile の `id` も省略・非文字列・空文字列なら採番、`name` は省略・非文字列・空文字列時 `Profile` になります。
 - rule id の重複: `HC.normalizeProfile` と companion `ProfileIO.NormalizeProfile` は、ルールを落とさず、最初の出現の id を保ち、後続の重複だけ衝突しない新 id へ付け替えます。companion `Engine` も同じ invariant を持ち、重複 id による状態共有を防ぎます。JavaScript 側の新 id は `rule-<counter>-<random>` 形、companion 側は `rule-auto-N` 形で、両者が保証するのは一意性であり同一文字列ではありません。JavaScript `HC.createEngine` 自体は raw rule 列の id を再採番しないため、正規化を通さず重複 id を直接渡す内部利用では状態共有が起こります。製品の通常経路では、localStorage 読込・JSON import・共有リンク import・companion 起動が profile 正規化を通り、UI からのルール保存も個々の rule 正規化を通ります。
 - profile id の重複: Web UI の `loadStore` は、object として読める保存済みプロファイルを残し、欠落・重複した id を `profile-<timestamp>-<random>` 形に修理します（配列やプリミティブなど profile object にならない保存値は除外されます）。import / share link から取り込むプロファイルには、元の id ではなく現在の store 内で一意な新 id を付けます。
 - localStorage のキーは `hands.studio.v1` で、保存形は `{v:1, lang, profiles, activeId, padPresets}` です。
@@ -227,9 +229,9 @@ companion はプロファイル編集 UI を持たず、studio が export した
 
 | 対象 | 場所 | 実行方法 | カバー範囲 |
 |---|---|---|---|
-| Web core tests | `tests/run-tests.js` | `node tests/run-tests.js`（npm script では `npm test`） | `index.html` の `HANDS CORE` を抽出し、5 trigger、action normalization、share link、target、rule id uniqueness、エンジン境界条件を実行。現行計測では138 passed / 0 failed。 |
-| Web UI test | `tests/ui-main.js` | `xvfb-run -a <electron-binary> tests/ui-main.js --no-sandbox`（Linux の例。Electron binary が必要） | 実際の `index.html` を Electron で開き、starter profile、キーボードテスト入力、editor、capture、永続化、export/share link、言語切替、fake WebXR、重複 profile id 修理を確認。`docs/screenshot-main.png` も更新する。 |
-| locale freshness | `tools/build-locales.js` | `node tools/build-locales.js --check` | `locales/manifest.json` の8言語がそろい、各106キー・placeholder・`index.html` 埋め込み bundle が最新か確認。更新時は `--check` なしで実行。 |
+| Web core tests | `tests/run-tests.js` | `node tests/run-tests.js`（npm script では `npm test`） | `index.html` の `HANDS CORE` を抽出し、5 trigger、action normalization、share link、target、rule id uniqueness、localStorage 復元警告、エンジン境界条件を実行。現行計測では182 passed / 0 failed。 |
+| Web UI test | `tests/ui-main.js` | `xvfb-run -a <electron-binary> tests/ui-main.js --no-sandbox`（Linux の例。Electron binary が必要） | 実際の `index.html` を Electron で開き、starter profile、キーボードテスト入力、editor、capture、永続化、export/share link、言語切替、fake WebXR、localStorage 復元警告、重複 profile id 修理を確認。`docs/screenshot-main.png` も更新する。 |
+| locale freshness | `tools/build-locales.js` | `node tools/build-locales.js --check` | `locales/manifest.json` の8言語がそろい、各108キー・placeholder・`index.html` 埋め込み bundle が最新か確認。更新時は `--check` なしで実行。 |
 | companion parity vectors | `companion/tools/gen-vectors.js`; `companion/tests/vectors.json` | `node companion/tools/gen-vectors.js` | `HANDS CORE` に scripted scenario を通し、32 scenario の期待発火列を生成する。通常は生成済み JSON をテストが読む。 |
 | companion logic tests | `companion/tests/logic/Tests.cs`; `companion/tests/logic/logic.csproj` | `dotnet run --project companion/tests/logic -- companion/tests/vectors.json companion/sample-profile.json` | JSON parser、normalization、KeyMap、Planner、32 parity vectors、sample profile end-to-end、loader refusal、target filter、rule id uniqueness。 |
 | companion shipped-source compile check | `companion/tests/shipcheck/shipcheck.csproj` | `dotnet build companion/tests/shipcheck` | Windows-only entry point と P/Invoke を含む出荷ソース全体が C# 5 で compile できること。 |

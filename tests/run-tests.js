@@ -219,6 +219,18 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
   const en = HC.normalizeRule({ trigger: { kind: 'press', buttons: ['A'] }, action: { kind: 'none' } }, []);
   eq(en.action, { kind: 'none' }, 'norm: none action');
   eq(en.enabled, true, 'norm: enabled defaults to true');
+  /* enabled must not coerce: a present non-boolean would silently turn a
+     disabled rule on ("false"/0 mean false to a file's author). */
+  const enStrErr = [];
+  eq(HC.normalizeRule({ trigger: { kind: 'press', buttons: ['A'] }, action: KEYS, enabled: 'false' }, enStrErr), null,
+    'norm: enabled "false" (string) rejected, not coerced to true');
+  ok(enStrErr.some(function (e) { return e.indexOf('rule.enabled') === 0; }), 'norm: enabled type error is reported');
+  eq(HC.normalizeRule({ trigger: { kind: 'press', buttons: ['A'] }, action: KEYS, enabled: 0 }, []), null,
+    'norm: enabled 0 rejected, not coerced to true');
+  eq(HC.normalizeRule({ trigger: { kind: 'press', buttons: ['A'] }, action: KEYS, enabled: null }, []).enabled, true,
+    'norm: enabled null defaults to true (null is absent)');
+  eq(HC.normalizeRule({ trigger: { kind: 'press', buttons: ['A'] }, action: KEYS, enabled: false }, []).enabled, false,
+    'norm: enabled false honored');
 }
 
 /* ---- profiles & JSON ---- */
@@ -230,15 +242,72 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
   const n = HC.normalizeProfile(profile);
   eq(n.profile.rules.length, 2, 'profile: invalid rules dropped, valid kept');
   eq(n.errors.length, 1, 'profile: one error for the dropped rule');
-  const json = HC.exportProfile(n.profile);
+  const json = HC.exportProfile(n.profile).json;
   const back = HC.importProfile(json);
   eq(back.errors, [], 'json: round trip has no errors');
   eq(back.profile.rules, n.profile.rules, 'json: export/import round trip preserves rules');
   eq(HC.importProfile('not json {').profile, null, 'json: garbage rejected');
   eq(HC.importProfile('{"app":"other","version":1,"profile":{"rules":[]}}').profile, null, 'json: foreign app rejected');
   eq(HC.importProfile('{"app":"hands","version":99,"profile":{"rules":[]}}').profile, null, 'json: newer version rejected');
+  eq(HC.importProfile('{"app":"hands","version":"99","profile":{"rules":[]}}').profile, null,
+    'json: string version does not slip past the newer-version rejection');
+  ok(HC.importProfile('{"app":"hands","version":"99","profile":{"rules":[]}}').errors.some(function (e) { return e.indexOf('version: must be a number') === 0; }),
+    'json: string version is reported');
+  ok(HC.importProfile('{"app":"hands","version":null,"profile":{"rules":[]}}').profile !== null,
+    'json: null version treated as absent');
+  const disabledByString = HC.importProfile(JSON.stringify({ name: 'Off', rules: [Object.assign(rule('press', ['A']), { enabled: 'false' })] }));
+  eq(disabledByString.profile.rules, [], 'json: rule with enabled "false" is dropped, not silently enabled');
+  ok(disabledByString.errors.some(function (e) { return e.indexOf('rules[0]: rule.enabled') === 0; }),
+    'json: dropped enabled-coerced rule is reported');
   const bare = HC.importProfile(JSON.stringify({ name: 'Bare', rules: [rule('press', ['A'])] }));
   eq(bare.profile.rules.length, 1, 'json: bare profile object accepted');
+  const badRulesContainer = HC.importProfile(JSON.stringify({ name: 'Bad', rules: 'corrupt' }));
+  eq(badRulesContainer.profile.rules, [], 'json: non-array rules container does not invent rules');
+  ok(badRulesContainer.errors.some(function (e) { return e.indexOf('rules: must be an array') === 0; }),
+    'json: non-array rules container is reported');
+  ok(HC.importProfile(JSON.stringify({ name: 'NullRules', rules: null })).errors.some(function (e) { return e.indexOf('rules: must be an array') === 0; }),
+    'json: null rules container is reported');
+
+  /* import bounds: the profile as a whole is bounded like every nested
+     collection, and oversize input is refused with a reason (never
+     truncated, never parsed until the tab dies). */
+  eq(HC.MAX_PROFILE_RULES, 1000, 'bounds: rule cap is pinned');
+  eq(HC.IMPORT_MAX_TEXT_LENGTH, 1000000, 'bounds: text cap is pinned');
+  {
+    const many = [];
+    for (let i = 0; i < HC.MAX_PROFILE_RULES; i++) many.push(rule('press', ['A']));
+    eq(HC.importProfile(JSON.stringify({ name: 'Max', rules: many })).profile.rules.length, HC.MAX_PROFILE_RULES,
+      'bounds: a profile at the rule cap is accepted');
+    many.push(rule('press', ['A']));
+    const over = HC.importProfile(JSON.stringify({ name: 'Over', rules: many }));
+    eq(over.profile, null, 'bounds: a profile over the rule cap is refused');
+    ok(over.errors.some(function (e) { return e.indexOf('rules: too many rules') === 0; }),
+      'bounds: rule cap refusal is reported');
+    /* a maximum-size profile's own export must stay under the text cap,
+       so the two bounds can never reject a profile the app itself made */
+    const maxExport = HC.exportProfile(HC.normalizeProfile({ name: 'Max', rules: many.slice(0, HC.MAX_PROFILE_RULES) }).profile).json;
+    ok(maxExport.length <= HC.IMPORT_MAX_TEXT_LENGTH, 'bounds: max-size export fits the text cap');
+    eq(HC.importProfile(maxExport).profile.rules.length, HC.MAX_PROFILE_RULES, 'bounds: max-size export re-imports');
+    const bigText = JSON.stringify({ name: 'Big ' + 'x'.repeat(HC.IMPORT_MAX_TEXT_LENGTH), rules: [] });
+    const bigRes = HC.importProfile(bigText);
+    eq(bigRes.profile, null, 'bounds: text over the cap is refused before parsing');
+    ok(bigRes.errors.some(function (e) { return e.indexOf('json: input is too large') === 0; }),
+      'bounds: text cap refusal is reported');
+  }
+
+  /* pre-read file bound: file.size > IMPORT_MAX_FILE_BYTES guarantees a
+     decode over the text cap (UTF-8 costs <= 3 bytes per UTF-16 unit),
+     so the picker refuses before FileReader runs. */
+  eq(HC.IMPORT_MAX_FILE_BYTES, 3000000, 'bounds: file byte cap is pinned');
+  eq(HC.IMPORT_MAX_FILE_BYTES, HC.IMPORT_MAX_TEXT_LENGTH * 3, 'bounds: file byte cap derives from the text cap');
+  {
+    const handler = html.match(/\$\('importFile'\)\.addEventListener\('change', function \(\) \{([\s\S]*?)readAsText/);
+    ok(!!handler, 'presize: importFile change handler found');
+    ok(handler && /file\.size > HC\.IMPORT_MAX_FILE_BYTES/.test(handler[1]),
+      'presize: handler checks file.size against IMPORT_MAX_FILE_BYTES before reading');
+    ok(handler && /profileErr/.test(handler[1]) && /\$\('importFile'\)\.value = ''/.test(handler[1]),
+      'presize: oversized file reports a reason and resets the input');
+  }
 
   const dupA = rule('press', ['A']); dupA.id = 'dup-rule';
   const dupB = rule('press', ['B']); dupB.id = 'dup-rule';
@@ -264,6 +333,47 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
   ok(holdFires[0].ruleId !== holdFires[1].ruleId, 'profile ids: fired longpress rule ids are distinct');
 }
 
+/* ---- export reports normalization errors (import/share-link parity) ---- */
+{
+  /* exportProfile used to return only the text and discard
+     normalizeProfile's errors: a profile that failed normalization was
+     written out as "profile": null (a backup that only fails when it is
+     restored), and dropped rules/targets vanished from the file without
+     a word. It now returns { json, errors } like encodeShareLink. */
+  const notObject = HC.exportProfile(null);
+  eq(notObject.json, null, 'export: non-object profile produces no file');
+  ok(notObject.errors.some(function (e) { return e.indexOf('profile: not an object') === 0; }),
+    'export: non-object refusal is reported');
+
+  const many = [];
+  for (let i = 0; i < HC.MAX_PROFILE_RULES + 1; i++) many.push(rule('press', ['A']));
+  const overCap = HC.exportProfile({ name: 'Over', rules: many });
+  eq(overCap.json, null, 'export: profile over the rule cap produces no file');
+  ok(overCap.errors.some(function (e) { return e.indexOf('rules: too many rules') === 0; }),
+    'export: rule cap refusal is reported');
+
+  const mixed = HC.exportProfile({
+    name: 'Mixed',
+    rules: [rule('press', ['A']), { bogus: 1 }, rule('press', ['B'])]
+  });
+  ok(typeof mixed.json === 'string', 'export: partially valid profile still exports');
+  eq(mixed.errors.length, 1, 'export: the dropped rule is reported');
+  eq(JSON.parse(mixed.json).profile.rules.length, 2, 'export: file holds the surviving rules');
+  eq(HC.importProfile(mixed.json).profile.rules.length, 2, 'export: partial export re-imports');
+
+  const badTarget = HC.exportProfile({
+    name: 'T', rules: [rule('press', ['A'])],
+    target: { titleContains: 'x'.repeat(300) }
+  });
+  ok(typeof badTarget.json === 'string', 'export: invalid target still exports the profile');
+  ok(badTarget.errors.length >= 1, 'export: the dropped target is reported');
+  eq(JSON.parse(badTarget.json).profile.target, undefined, 'export: invalid target is absent from the file');
+
+  const clean = HC.exportProfile({ name: 'Clean', rules: [rule('press', ['A'])] });
+  eq(clean.errors, [], 'export: a clean profile reports no errors');
+  ok(clean.json.indexOf('"app": "hands"') >= 0, 'export: clean export is a Hands file');
+}
+
 /* ---- profile target filter (companion send-side filter) ---- */
 {
   const noTarget = HC.normalizeProfile({ name: 'Old', rules: [rule('press', ['A'])] });
@@ -278,7 +388,7 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
   eq(withTarget.profile.target, { titleContains: 'Notepad', processName: 'notepad' },
     'target: values trimmed, .exe stripped');
 
-  const roundTrip = HC.importProfile(HC.exportProfile(withTarget.profile));
+  const roundTrip = HC.importProfile(HC.exportProfile(withTarget.profile).json);
   eq(roundTrip.errors, [], 'target: export/import round trip has no errors');
   eq(roundTrip.profile.target, { titleContains: 'Notepad', processName: 'notepad' },
     'target: export/import round trip preserves target');
@@ -342,6 +452,7 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
   eq(HC.decodeShareLink('#s=' + b64('this is not json')).profile, null, 'share: non-JSON payload rejected');
   eq(HC.decodeShareLink('#s=' + b64('{"app":"other","version":1,"profile":{"rules":[]}}')).profile, null, 'share: foreign app rejected');
   eq(HC.decodeShareLink('#s=' + b64('{"app":"hands","version":99,"profile":{"rules":[]}}')).profile, null, 'share: newer version rejected');
+  eq(HC.decodeShareLink('#s=' + b64('{"app":"hands","version":"99","profile":{"rules":[]}}')).profile, null, 'share: string version rejected');
   const badUtf8 = HC.decodeShareLink('#s=' + Buffer.from([0xff, 0xfe, 0xfd]).toString('base64url'));
   eq(badUtf8.profile, null, 'share: invalid UTF-8 payload rejected');
   ok(badUtf8.errors.length > 0, 'share: invalid UTF-8 produces a reason');
@@ -361,15 +472,15 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
   const pm = html.match(/\/\* ---------------- state & persistence ---------------- \*\/([\s\S]*?)\n  \/\* Opened via a share link/);
   ok(!!pm, 'padPresets: persistence section extracted from index.html');
   if (pm) {
-    function persistenceHarness(saved) {
+    function persistenceHarness(saved, setItem) {
       const memory = { value: saved };
       const writes = [];
       const localStorage = {
         getItem: function (key) { return key === 'hands.studio.v1' ? memory.value : null; },
-        setItem: function (key, value) { writes.push(value); memory.value = value; }
+        setItem: setItem || function (key, value) { writes.push(value); memory.value = value; }
       };
       const boot = new Function('localStorage', 'HC', 'I18N', 't', 'lang',
-        '"use strict";' + pm[1] + '\nreturn { loadStore: loadStore, store: store };'
+        '"use strict";' + pm[1] + '\nreturn { loadStore: loadStore, saveStore: saveStore, store: store, storageLoadResultText: storageLoadResultText, storageLoadFailedText: storageLoadFailedText, storageSaveResultText: storageSaveResultText, storageWarnings: function () { return storageLoadErrors; } };'
       );
       return { api: boot(localStorage, HC, { ja: {} }, function (key) { return key; }, 'ja'), writes: writes };
     }
@@ -402,6 +513,272 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
     const valid = loadWith(validValue, 'valid entries');
     eq(valid.api.store.padPresets, validValue, 'padPresets: valid entries are preserved');
     eq(valid.writes.length, 0, 'padPresets: valid entries do not trigger a repair save');
+
+    function loadProfiles(profiles, label) {
+      const firstObject = profiles.filter(function (p) { return p && typeof p === 'object' && !Array.isArray(p); })[0] || {};
+      const h = persistenceHarness(JSON.stringify({ v: 1, lang: 'ja', profiles: profiles, activeId: firstObject.id || null, padPresets: {} }));
+      let err = null;
+      try { h.api.loadStore(); } catch (e) { err = e; }
+      ok(!err, 'storage restore: loading ' + label + ' does not throw');
+      return h;
+    }
+    const validRule = rule('press', ['A']);
+
+    const invalidRule = loadProfiles([{ id: 'p-invalid-rule', name: 'P', rules: [validRule, { bogus: 1 }] }], 'an invalid rule');
+    eq(invalidRule.api.store.profiles.length, 1, 'storage restore: profile with an invalid rule is kept');
+    eq(invalidRule.api.store.profiles[0].rules.length, 1, 'storage restore: valid sibling rule is kept');
+    ok(invalidRule.api.storageWarnings().some(function (e) { return e.indexOf('profiles[0]: rules[1]:') === 0; }),
+      'storage restore: dropped invalid rule is reported with its profile and rule positions');
+    ok(invalidRule.api.storageLoadResultText().indexOf('storageLoadedWithWarnings') === 0,
+      'storage restore: warning uses the localized warning prefix');
+    ok(invalidRule.api.storageLoadResultText().indexOf('trigger.kind') >= 0,
+      'storage restore: warning includes the normalization reason');
+
+    const badRules = loadProfiles([{ id: 'p-bad-rules', name: 'P', rules: 'corrupt' }], 'a non-array rules container');
+    eq(badRules.api.store.profiles[0].rules, [], 'storage restore: non-array rules container does not invent rules');
+    ok(badRules.api.storageWarnings().some(function (e) { return e.indexOf('profiles[0]: rules: must be an array') === 0; }),
+      'storage restore: non-array rules container is reported');
+
+    const badTarget = loadProfiles([{ id: 'p-bad-target', name: 'P', rules: [validRule], target: { processName: 'C:\\apps\\notepad' } }], 'an invalid target');
+    eq(badTarget.api.store.profiles[0].target, undefined, 'storage restore: invalid target is not kept');
+    ok(badTarget.api.storageWarnings().some(function (e) { return e.indexOf('profiles[0]: target.processName:') === 0; }),
+      'storage restore: invalid target is reported');
+
+    const nonObject = loadProfiles(['corrupt', { id: 'p-valid', name: 'P', rules: [validRule] }], 'a non-object profile entry');
+    eq(nonObject.api.store.profiles.length, 1, 'storage restore: valid sibling profile is kept');
+    eq(nonObject.api.store.profiles[0].id, 'p-valid', 'storage restore: non-object profile entry is excluded');
+    ok(nonObject.api.storageWarnings().some(function (e) { return e.indexOf('profiles[0]: profile: not an object') === 0; }),
+      'storage restore: excluded non-object profile is reported with its position');
+
+    const clean = loadProfiles([{ id: 'p-clean', name: 'P', rules: [validRule] }], 'a clean profile');
+    eq(clean.api.storageWarnings(), [], 'storage restore: clean profile has no warnings');
+    eq(clean.api.storageLoadResultText(), '', 'storage restore: clean profile has no warning text');
+
+    let failSetItem = true;
+    const successfulWrites = [];
+    const save = persistenceHarness(null, function (key, value) {
+      if (failSetItem) throw new Error('simulated quota');
+      successfulWrites.push(value);
+    });
+    let saveThrown = null;
+    try { save.api.saveStore(); } catch (e) { saveThrown = e; }
+    ok(!saveThrown, 'storage save: setItem exception does not escape saveStore');
+    ok(save.api.storageSaveResultText().indexOf('storageSaveFailed') === 0,
+      'storage save: failure uses the localized failure prefix');
+    ok(save.api.storageSaveResultText().indexOf('simulated quota') >= 0,
+      'storage save: failure includes the exception message');
+    failSetItem = false;
+    save.api.saveStore();
+    eq(successfulWrites.length, 1, 'storage save: successful setItem writes once');
+    eq(save.api.storageSaveResultText(), '', 'storage save: successful save clears the failure text');
+
+    function storageHarness(localStorage) {
+      const boot = new Function('localStorage', 'HC', 'I18N', 't', 'lang',
+        '"use strict";' + pm[1] + '\nreturn { loadStore: loadStore, saveStore: saveStore, store: store, storageLoadResultText: storageLoadResultText, storageLoadFailedText: storageLoadFailedText, storageSaveResultText: storageSaveResultText, storageWarnings: function () { return storageLoadErrors; } };'
+      );
+      return boot(localStorage, HC, { ja: {} }, function (key) { return key; }, 'ja');
+    }
+
+    const unreadableWrites = [];
+    const unreadable = storageHarness({
+      getItem: function () { throw new Error('simulated access denied'); },
+      setItem: function (key, value) { unreadableWrites.push(value); }
+    });
+    let loadThrown = null;
+    try { unreadable.loadStore(); } catch (e) { loadThrown = e; }
+    ok(!loadThrown, 'storage load: getItem exception does not escape loadStore');
+    eq(unreadable.store.profiles.length, 1, 'storage load: unreadable storage still falls back to a starter profile');
+    eq(unreadable.storageWarnings(), [], 'storage load: getItem failure is not reported as a partial-restore warning');
+    eq(unreadable.storageLoadResultText(), '', 'storage load: getItem failure has no partial-restore warning text');
+    ok(unreadable.storageLoadFailedText().indexOf('storageLoadFailed') === 0,
+      'storage load: getItem failure uses the localized load-failure prefix');
+    ok(unreadable.storageLoadFailedText().indexOf('simulated access denied') >= 0,
+      'storage load: getItem failure includes the exception message');
+    unreadable.saveStore();
+    eq(unreadableWrites.length, 0, 'storage load: save after a failed load never overwrites the unreadable data');
+    ok(unreadable.storageSaveResultText().indexOf('storageSaveFailed') === 0,
+      'storage load: blocked save surfaces as a save failure');
+
+    const corruptOriginal = '{"v":1,"profiles":[{"id":"p-real","name":"Real","rules":[';
+    let corruptCurrent = corruptOriginal;
+    const corruptWrites = [];
+    const corrupt = storageHarness({
+      getItem: function () { return corruptCurrent; },
+      setItem: function (key, value) { corruptWrites.push(value); corruptCurrent = value; }
+    });
+    let corruptThrown = null;
+    try { corrupt.loadStore(); } catch (e) { corruptThrown = e; }
+    ok(!corruptThrown, 'storage load: corrupted JSON does not escape loadStore');
+    ok(corrupt.storageLoadFailedText().indexOf('storageLoadFailed') === 0,
+      'storage load: corrupted JSON uses the localized load-failure prefix');
+    corrupt.saveStore();
+    eq(corruptWrites.length, 0, 'storage load: save after a corrupted load never overwrites the stored data');
+    eq(corruptCurrent, corruptOriginal, 'storage load: corrupted stored value is preserved for recovery');
+
+    function shapeHarness(saved) {
+      let current = saved;
+      const writes = [];
+      const api = storageHarness({
+        getItem: function () { return current; },
+        setItem: function (key, value) { writes.push(value); current = value; }
+      });
+      let thrown = null;
+      try { api.loadStore(); } catch (e) { thrown = e; }
+      return { api: api, writes: writes, thrown: thrown, current: function () { return current; } };
+    }
+    [
+      ['a missing profiles key', JSON.stringify({ v: 1, lang: 'ja', activeId: null, padPresets: {} }), 'stored profiles are missing or not an array'],
+      ['a string profiles value', JSON.stringify({ v: 1, profiles: 'corrupt' }), 'stored profiles are missing or not an array'],
+      ['an object profiles value', JSON.stringify({ v: 1, profiles: { length: 1 } }), 'stored profiles are missing or not an array'],
+      ['a null profiles value', JSON.stringify({ v: 1, profiles: null }), 'stored profiles are missing or not an array'],
+      ['an array at the top level', JSON.stringify([{ id: 'p-real' }]), 'stored data is not an object'],
+      ['a string at the top level', JSON.stringify('hello'), 'stored data is not an object'],
+      ['null at the top level', 'null', 'stored data is not an object'],
+      ['a number at the top level', '42', 'stored data is not an object']
+    ].forEach(function (c) {
+      const h = shapeHarness(c[1]);
+      ok(!h.thrown, 'storage shape: loading ' + c[0] + ' does not throw');
+      eq(h.api.store.profiles.length, 1, 'storage shape: ' + c[0] + ' still falls back to a starter profile');
+      eq(h.api.storageWarnings(), [], 'storage shape: ' + c[0] + ' is not reported as a partial-restore warning');
+      ok(h.api.storageLoadFailedText().indexOf('storageLoadFailed') === 0,
+        'storage shape: ' + c[0] + ' uses the localized load-failure prefix');
+      ok(h.api.storageLoadFailedText().indexOf(c[2]) >= 0,
+        'storage shape: ' + c[0] + ' names the shape problem');
+      h.api.saveStore();
+      eq(h.writes.length, 0, 'storage shape: save after ' + c[0] + ' never overwrites the stored data');
+      eq(h.current(), c[1], 'storage shape: stored value with ' + c[0] + ' is preserved for recovery');
+    });
+
+    const emptyProfiles = shapeHarness(JSON.stringify({ v: 1, lang: 'ja', profiles: [], activeId: null, padPresets: { pad1: 'standard' } }));
+    ok(!emptyProfiles.thrown, 'storage shape: an empty profiles array does not throw');
+    eq(emptyProfiles.api.storageLoadFailedText(), '', 'storage shape: an empty profiles array is a valid empty store, not a load failure');
+    eq(emptyProfiles.api.store.profiles.length, 1, 'storage shape: an empty profiles array falls back to a starter profile');
+    eq(emptyProfiles.api.store.padPresets, { pad1: 'standard' }, 'storage shape: an empty profiles array still restores pad presets');
+
+    const healthy = loadProfiles([{ id: 'p-healthy', name: 'P', rules: [validRule] }], 'a clean profile for load-failure text');
+    eq(healthy.api.storageLoadFailedText(), '', 'storage load: successful load has no load-failure text');
+
+    function activeIdHarness(saved) {
+      return shapeHarness(JSON.stringify(saved));
+    }
+    function storedProfiles() {
+      return [
+        HC.normalizeProfile({ id: 'p-first', name: 'First', rules: [validRule] }).profile,
+        HC.normalizeProfile({ id: 'p-second', name: 'Second', rules: [validRule] }).profile
+      ];
+    }
+    [
+      ['a dangling id', 'p-deleted'],
+      ['a null selection', null],
+      ['a numeric selection', 42]
+    ].forEach(function (c) {
+      const h = activeIdHarness({ v: 1, lang: 'ja', profiles: storedProfiles(), activeId: c[1], padPresets: {} });
+      ok(!h.thrown, 'storage activeId: loading with ' + c[0] + ' does not throw');
+      eq(h.api.store.activeId, 'p-first', 'storage activeId: ' + c[0] + ' falls back to the first profile');
+      ok(h.api.storageWarnings().some(function (e) { return e.indexOf('activeId:') === 0; }),
+        'storage activeId: ' + c[0] + ' is reported instead of silently repointed');
+      ok(h.api.storageLoadResultText().indexOf('storageLoadedWithWarnings') === 0,
+        'storage activeId: ' + c[0] + ' surfaces through the localized warning text');
+      eq(h.api.storageLoadFailedText(), '', 'storage activeId: ' + c[0] + ' is a warning, not a load failure');
+      h.api.saveStore();
+      ok(h.writes.length > 0, 'storage activeId: save after ' + c[0] + ' is still allowed (profiles read fine)');
+      eq(JSON.parse(h.current()).activeId, 'p-first', 'storage activeId: the saved selection matches the reported fallback for ' + c[0]);
+    });
+
+    const missingKey = activeIdHarness({ v: 1, lang: 'ja', profiles: storedProfiles(), padPresets: {} });
+    ok(!missingKey.thrown, 'storage activeId: a missing activeId key does not throw');
+    eq(missingKey.api.store.activeId, 'p-first', 'storage activeId: a missing activeId key falls back to the first profile');
+    ok(missingKey.api.storageWarnings().some(function (e) { return e.indexOf('activeId:') === 0; }),
+      'storage activeId: a missing activeId key is reported');
+
+    const selected = activeIdHarness({ v: 1, lang: 'ja', profiles: storedProfiles(), activeId: 'p-second', padPresets: {} });
+    eq(selected.api.store.activeId, 'p-second', 'storage activeId: a valid stored selection is kept');
+    eq(selected.api.storageWarnings(), [], 'storage activeId: a valid stored selection produces no warning');
+
+    const emptyStore = activeIdHarness({ v: 1, lang: 'ja', profiles: [], activeId: null, padPresets: {} });
+    eq(emptyStore.api.storageWarnings(), [], 'storage activeId: an empty store with no selection is not a repoint and stays silent');
+
+    /* The stored selection can name a profile by a stored id that is not
+       a usable string (a number, a boolean, an empty string). Loading
+       regenerates that id, so the selection stops resolving even though
+       the profile it meant is right there. The selection must be kept on
+       that profile under its new id — not moved to the first profile
+       behind a warning claiming nothing matched. */
+    function rawProfiles() {
+      return [
+        { id: 'p-first', name: 'First', rules: [validRule] },
+        { id: 42, name: 'Numeric', rules: [validRule] }
+      ];
+    }
+    const numericId = activeIdHarness({ v: 1, lang: 'ja', profiles: rawProfiles(), activeId: 42, padPresets: {} });
+    ok(!numericId.thrown, 'storage activeId: loading a numeric-id selection does not throw');
+    const numericProfile = numericId.api.store.profiles[1];
+    eq(numericId.api.store.activeId, numericProfile.id,
+      'storage activeId: a selection naming a numeric id is kept on that profile under its regenerated id');
+    eq(numericId.api.storageWarnings(), [], 'storage activeId: a kept numeric-id selection produces no warning');
+    ok(numericId.writes.length > 0, 'storage activeId: the kept numeric-id selection is saved as a repair');
+    eq(JSON.parse(numericId.current()).activeId, numericProfile.id,
+      'storage activeId: the saved selection names the regenerated id');
+    eq(JSON.parse(numericId.current()).profiles[1].id, numericProfile.id,
+      'storage activeId: the saved profile carries the regenerated id');
+
+    [
+      ['a boolean id', true],
+      ['an empty-string id', '']
+    ].forEach(function (c) {
+      const profiles = [
+        { id: 'p-first', name: 'First', rules: [validRule] },
+        { id: c[1], name: 'Odd', rules: [validRule] }
+      ];
+      const h = activeIdHarness({ v: 1, lang: 'ja', profiles: profiles, activeId: c[1], padPresets: {} });
+      eq(h.api.store.activeId, h.api.store.profiles[1].id,
+        'storage activeId: a selection naming ' + c[0] + ' is kept on that profile');
+      eq(h.api.storageWarnings(), [], 'storage activeId: a kept selection naming ' + c[0] + ' produces no warning');
+    });
+
+    const stringForm = activeIdHarness({ v: 1, lang: 'ja', profiles: rawProfiles(), activeId: '42', padPresets: {} });
+    eq(stringForm.api.store.activeId, 'p-first',
+      'storage activeId: the string form of a numeric id does not claim the selection (the stored values disagree)');
+    ok(stringForm.api.storageWarnings().some(function (e) { return e.indexOf('activeId:') === 0; }),
+      'storage activeId: the string form of a numeric id is reported as an unmatched selection');
+
+    const dupNumeric = activeIdHarness({ v: 1, lang: 'ja', profiles: [
+      { id: 42, name: 'NumA', rules: [validRule] },
+      { id: 42, name: 'NumB', rules: [validRule] }
+    ], activeId: 42, padPresets: {} });
+    eq(dupNumeric.api.store.activeId, dupNumeric.api.store.profiles[0].id,
+      'storage activeId: duplicate numeric ids keep the selection on the first match');
+    eq(dupNumeric.api.storageWarnings(), [], 'storage activeId: duplicate numeric ids produce no warning when the selection is kept');
+
+    /* A regenerated id must be saved even when the profile is not the
+       selected one. genId is random, so without the repair save the same
+       stored profile would load under a different id every time. */
+    const unselected = activeIdHarness({ v: 1, lang: 'ja', profiles: rawProfiles(), activeId: 'p-first', padPresets: {} });
+    ok(!unselected.thrown, 'storage id stability: loading an unselected numeric-id profile does not throw');
+    eq(unselected.api.store.activeId, 'p-first', 'storage id stability: the stored selection is untouched');
+    eq(unselected.api.storageWarnings(), [], 'storage id stability: an unselected regenerated id produces no warning');
+    ok(unselected.writes.length > 0, 'storage id stability: the regenerated id is saved as a repair even when unselected');
+    const firstId = unselected.api.store.profiles[1].id;
+    eq(JSON.parse(unselected.current()).profiles[1].id, firstId,
+      'storage id stability: the saved profile carries the regenerated id');
+    const unselectedSecond = shapeHarness(unselected.current());
+    eq(unselectedSecond.api.store.profiles[1].id, firstId,
+      'storage id stability: a second load keeps the same id');
+    eq(unselectedSecond.writes.length, 0, 'storage id stability: the second load needs no further repair');
+
+    const ruleIdProfile = { id: 'p-ruleid', name: 'RuleId', rules: [Object.assign({}, validRule, { id: 7 })] };
+    const ruleId = activeIdHarness({ v: 1, lang: 'ja', profiles: [ruleIdProfile], activeId: 'p-ruleid', padPresets: {} });
+    ok(ruleId.writes.length > 0, 'storage id stability: a regenerated rule id is saved as a repair');
+    const firstRuleId = ruleId.api.store.profiles[0].rules[0].id;
+    eq(JSON.parse(ruleId.current()).profiles[0].rules[0].id, firstRuleId,
+      'storage id stability: the saved rule carries the regenerated id');
+    const ruleIdSecond = shapeHarness(ruleId.current());
+    eq(ruleIdSecond.api.store.profiles[0].rules[0].id, firstRuleId,
+      'storage id stability: a second load keeps the same rule id');
+    eq(ruleIdSecond.writes.length, 0, 'storage id stability: the second load needs no further rule repair');
+
+    const cleanStore = activeIdHarness({ v: 1, lang: 'ja', profiles: storedProfiles(), activeId: 'p-second', padPresets: {} });
+    eq(cleanStore.writes.length, 0, 'storage id stability: a store with only usable string ids is not rewritten on load');
   }
 }
 
@@ -431,7 +808,7 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
     { encoding: 'utf8' }
   );
   ok(res.status === 0, 'locales: key sets, placeholders, and embedded bundle are valid');
-  ok(/locales: 8 locales, 106 keys each/.test(res.stdout || ''), 'locales: 8 locales x 106 keys');
+  ok(/locales: 8 locales, 112 keys each/.test(res.stdout || ''), 'locales: 8 locales x 112 keys');
 }
 
 console.log('hands core tests: ' + passed + ' passed, ' + failed + ' failed');

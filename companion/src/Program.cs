@@ -83,6 +83,12 @@ namespace HandsCompanion
                 return 2;
             }
 
+            if (ProfileIO.FileTooLarge(new FileInfo(profilePath).Length))
+            {
+                Log.Error("profile file too large (" + new FileInfo(profilePath).Length + " bytes > " + ProfileIO.ImportMaxFileBytes + " bytes): " + profilePath);
+                return 2;
+            }
+
             string text;
             try { text = File.ReadAllText(profilePath, Encoding.UTF8); }
             catch (Exception e)

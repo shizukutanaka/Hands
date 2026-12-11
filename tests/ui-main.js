@@ -111,7 +111,7 @@ app.whenReady().then(async () => {
     check('rules survive reload', await run('document.querySelectorAll("#ruleList .rule-card").length === 6'));
 
     /* --- export shape (core, in page context) --- */
-    check('export JSON is a Hands file', await run('HC.exportProfile(JSON.parse(localStorage.getItem("hands.studio.v1")).profiles[0]).indexOf("\\"app\\": \\"hands\\"") >= 0'));
+    check('export JSON is a Hands file', await run('HC.exportProfile(JSON.parse(localStorage.getItem("hands.studio.v1")).profiles[0]).json.indexOf("\\"app\\": \\"hands\\"") >= 0'));
 
     /* --- share link: button produces a link; opening it imports the profile --- */
     check('share button exists', await run('!!document.getElementById("shareBtn")'));
@@ -139,6 +139,19 @@ app.whenReady().then(async () => {
     await sleep(500);
     check('broken link shows why it failed', await run('document.getElementById("profileErr").textContent.indexOf("読み込めませんでした") >= 0'));
     check('broken link imports nothing', await run('JSON.parse(localStorage.getItem("hands.studio.v1")).profiles.length') === profilesNow);
+
+    /* --- malformed rules container: the partial import is visible, not silent --- */
+    const malformedRulesLink = Buffer.from(JSON.stringify({
+      app: 'hands', version: 1,
+      profile: { name: 'Broken rules container', rules: 'corrupt' }
+    }), 'utf8').toString('base64url');
+    await win.loadURL(fileUrl + '?fresh=3');
+    await win.loadURL(fileUrl + '#s=' + malformedRulesLink);
+    await sleep(500);
+    check('malformed rules container still imports only the valid empty profile', await run('JSON.parse(localStorage.getItem("hands.studio.v1")).profiles.length') === profilesNow + 1);
+    check('malformed rules container warning is shown', await run('document.getElementById("profileErr").textContent.indexOf(' + JSON.stringify(jaStrings.importedWithWarnings || 'missing-locale-key') + ') === 0'));
+    check('malformed rules container warning names the rules error', await run('document.getElementById("profileErr").textContent.indexOf("rules: must be an array") >= 0'));
+    await run('(function () { var d = JSON.parse(localStorage.getItem("hands.studio.v1")); d.profiles.pop(); d.activeId = d.profiles[0].id; localStorage.setItem("hands.studio.v1", JSON.stringify(d)); })()');
     await win.loadURL(fileUrl);
     await sleep(500);
 
@@ -209,6 +222,18 @@ app.whenReady().then(async () => {
     check('ending VR releases the pad and resets the button', await run('document.getElementById("padList").textContent.indexOf("未接続") >= 0 && document.getElementById("xrBtn").textContent === "VR に入って読む（WebXR）"'));
     check('a button held when VR ends is released (long press does not fire later)', await run('document.getElementById("log").textContent.indexOf("XR Hold") < 0'));
     win.webContents.debugger.detach();
+
+    /* --- storage restore: partially corrupt profiles show what was skipped --- */
+    await run('(function () {' +
+      ' var good = { id: "rule-storage-good", name: "Storage Good", enabled: true, trigger: { kind: "press", buttons: ["k0"] }, action: { kind: "keys", keys: ["Ctrl", "C"] } };' +
+      ' var p = { id: "storage-corrupt", name: "Storage Corrupt", rules: [good, { bogus: 1 }] };' +
+      ' localStorage.setItem("hands.studio.v1", JSON.stringify({ v: 1, lang: "ja", profiles: [p], activeId: "storage-corrupt", padPresets: {} }));' +
+      ' })()');
+    await win.reload();
+    await sleep(400);
+    check('storage restore keeps the valid sibling rule', await run('document.querySelectorAll("#ruleList .rule-card").length === 1'));
+    check('storage restore warning is shown', await run('document.getElementById("profileErr").textContent.indexOf(' + JSON.stringify(jaStrings.storageLoadedWithWarnings || 'missing-locale-key') + ') === 0'));
+    check('storage restore warning names the dropped rule', await run('document.getElementById("profileErr").textContent.indexOf("profiles[0]: rules[1]:") >= 0'));
 
     await run('(function () {' +
       ' var p1 = { id: "dup-profile", name: "Dup A", rules: [] };' +

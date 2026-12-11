@@ -68,6 +68,26 @@ namespace HandsCompanion
     {
         public const int FormatVersion = 1;
 
+        /* Ports of HC.MAX_PROFILE_RULES / HC.IMPORT_MAX_TEXT_LENGTH: the
+           profile as a whole is bounded like every nested collection,
+           and oversize input is refused with a reason before parsing
+           instead of exhausting memory. See index.html for the sizing. */
+        public const int MaxProfileRules = 1000;
+        public const int ImportMaxTextLength = 1000000;
+
+        /* Pre-read file-size bound, mirroring HC.IMPORT_MAX_FILE_BYTES:
+           in UTF-8 one UTF-16 code unit costs at most 3 bytes (BMP
+           characters take 1-3 bytes; non-BMP take 4 bytes but decode to
+           a 2-unit surrogate pair), so a file longer than
+           ImportMaxTextLength * 3 bytes must decode to more characters
+           than the text cap and can be refused before reading. */
+        public const long ImportMaxFileBytes = (long)ImportMaxTextLength * 3;
+
+        public static bool FileTooLarge(long fileBytes)
+        {
+            return fileBytes > ImportMaxFileBytes;
+        }
+
         private static readonly string[] TriggerKinds = { "press", "chord", "longpress", "double", "sequence" };
         private static readonly string[] ActionKinds = { "keys", "macro", "none" };
 
@@ -251,6 +271,14 @@ namespace HandsCompanion
             var action = NormalizeAction(Get(raw, "action"), errors);
             if (action == null) return null;
             object enabledRaw = Get(raw, "enabled");
+            /* Same rule as HC.normalizeRule: a present non-boolean enabled
+               (the string "false", a 0) must not silently turn a disabled
+               rule on. Absent/null keeps the default (enabled). */
+            if (enabledRaw != null && !(enabledRaw is bool))
+            {
+                errors.Add("rule.enabled: must be a boolean");
+                return null;
+            }
             return new Rule
             {
                 Id = IsStr(Get(raw, "id")) ? (string)Get(raw, "id") : GenId("rule"),
@@ -316,8 +344,17 @@ namespace HandsCompanion
                 return new ProfileResult { Profile = null, Errors = errors };
             }
             var rules = new List<Rule>();
-            var rawRules = Get(raw, "rules") as List<object>;
+            object rawRulesObj = Get(raw, "rules");
+            var rawRules = rawRulesObj as List<object>;
+            if (raw.ContainsKey("rules") && rawRules == null) errors.Add("rules: must be an array");
             if (rawRules == null) rawRules = new List<object>();
+            /* Port of the rule-count bound in HC.normalizeProfile: a
+               count over the bound refuses the profile as a whole. */
+            if (rawRules.Count > MaxProfileRules)
+            {
+                errors.Add("rules: too many rules (" + rawRules.Count + " > " + MaxProfileRules + ")");
+                return new ProfileResult { Profile = null, Errors = errors };
+            }
             for (int i = 0; i < rawRules.Count; i++)
             {
                 var rErrors = new List<string>();
@@ -363,6 +400,11 @@ namespace HandsCompanion
            {"app":"hands","version":1,"profile":{...}} or a bare profile. */
         public static ProfileResult ImportProfile(string jsonText)
         {
+            /* Port of the size refusal in HC.importProfile: checked
+               before parsing, so an oversized file is an error, not an
+               out-of-memory death. */
+            if (jsonText != null && jsonText.Length > ImportMaxTextLength)
+                return new ProfileResult { Profile = null, Errors = new List<string> { "json: input is too large (" + jsonText.Length + " characters > " + ImportMaxTextLength + " characters)" } };
             object data;
             try { data = Json.Parse(jsonText); }
             catch (Exception e) { return new ProfileResult { Profile = null, Errors = new List<string> { "json: " + e.Message } }; }
@@ -376,6 +418,10 @@ namespace HandsCompanion
                 if (!(app is string) || (string)app != "hands")
                     return new ProfileResult { Profile = null, Errors = new List<string> { "app: not a Hands profile file" } };
                 object ver = Get(dict, "version");
+                /* Same guard as HC.importProfile: a present non-numeric
+                   version must not slip past the newer-version rejection. */
+                if (ver != null && !(ver is double))
+                    return new ProfileResult { Profile = null, Errors = new List<string> { "version: must be a number" } };
                 if (ver is double && (double)ver > FormatVersion)
                     return new ProfileResult { Profile = null, Errors = new List<string> { "version: file version " + (double)ver + " is newer than supported " + FormatVersion } };
                 inner = Get(dict, "profile");

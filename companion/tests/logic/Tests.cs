@@ -159,6 +159,25 @@ internal static class Tests
             Dict("id", "x", "enabled", false, "trigger", Dict("kind", "press", "buttons", List("A")), "action", KeysAction()),
             new List<string>());
         Ok(off != null && !off.Enabled, "norm: enabled:false honored");
+        /* enabled must not coerce: a present non-boolean ("false", 0) is an
+           error, not a silent "on". Null stays the default (enabled). */
+        var enStrErr = new List<string>();
+        var enStr = ProfileIO.NormalizeRule(
+            Dict("id", "x", "enabled", "false", "trigger", Dict("kind", "press", "buttons", List("A")), "action", KeysAction()),
+            enStrErr);
+        Ok(enStr == null, "norm: enabled \"false\" (string) rejected, not coerced to true");
+        bool enErrReported = false;
+        foreach (var err in enStrErr)
+            if (err.StartsWith("rule.enabled")) enErrReported = true;
+        Ok(enErrReported, "norm: enabled type error is reported");
+        var enZero = ProfileIO.NormalizeRule(
+            Dict("id", "x", "enabled", 0.0, "trigger", Dict("kind", "press", "buttons", List("A")), "action", KeysAction()),
+            new List<string>());
+        Ok(enZero == null, "norm: enabled 0 rejected, not coerced to true");
+        var enNull = ProfileIO.NormalizeRule(
+            Dict("id", "x", "enabled", null, "trigger", Dict("kind", "press", "buttons", List("A")), "action", KeysAction()),
+            new List<string>());
+        Ok(enNull != null && enNull.Enabled, "norm: enabled null defaults to true (null is absent)");
 
         /* profile + envelope level */
         var prof = Dict("id", "p1", "name", "Test", "rules", List(
@@ -170,10 +189,75 @@ internal static class Tests
         Ok(ProfileIO.ImportProfile("not json {").Profile == null, "json: garbage rejected");
         Ok(ProfileIO.ImportProfile("{\"app\":\"other\",\"version\":1,\"profile\":{\"rules\":[]}}").Profile == null, "json: foreign app rejected");
         Ok(ProfileIO.ImportProfile("{\"app\":\"hands\",\"version\":99,\"profile\":{\"rules\":[]}}").Profile == null, "json: newer version rejected");
+        Ok(ProfileIO.ImportProfile("{\"app\":\"hands\",\"version\":\"99\",\"profile\":{\"rules\":[]}}").Profile == null,
+            "json: string version does not slip past the newer-version rejection");
+        bool verErrReported = false;
+        foreach (var err in ProfileIO.ImportProfile("{\"app\":\"hands\",\"version\":\"99\",\"profile\":{\"rules\":[]}}").Errors)
+            if (err.StartsWith("version: must be a number")) verErrReported = true;
+        Ok(verErrReported, "json: string version is reported");
+        Ok(ProfileIO.ImportProfile("{\"app\":\"hands\",\"version\":null,\"profile\":{\"rules\":[]}}").Profile != null,
+            "json: null version treated as absent");
         var bare = ProfileIO.ImportProfile("{\"name\":\"Bare\",\"rules\":[]}");
         Ok(bare.Profile != null && bare.Profile.Name == "Bare", "json: bare profile object accepted");
+        var badRulesContainer = ProfileIO.ImportProfile("{\"name\":\"Bad\",\"rules\":\"corrupt\"}");
+        Ok(badRulesContainer.Profile != null && badRulesContainer.Profile.Rules.Count == 0,
+            "json: non-array rules container does not invent rules");
+        bool rulesContainerReported = false;
+        foreach (var err in badRulesContainer.Errors)
+            if (err.StartsWith("rules: must be an array")) rulesContainerReported = true;
+        Ok(rulesContainerReported, "json: non-array rules container is reported");
+        bool nullRulesReported = false;
+        foreach (var err in ProfileIO.ImportProfile("{\"name\":\"NullRules\",\"rules\":null}").Errors)
+            if (err.StartsWith("rules: must be an array")) nullRulesReported = true;
+        Ok(nullRulesReported, "json: null rules container is reported");
         var env = ProfileIO.ImportProfile("{\"app\":\"hands\",\"version\":1,\"profile\":{\"name\":\"Env\",\"rules\":[]}}");
         Ok(env.Profile != null && env.Profile.Name == "Env" && env.Errors.Count == 0, "json: envelope accepted");
+
+        /* import bounds (mirror of the HC bounds tests): oversize input
+           is refused with a reason, never truncated or parsed to death */
+        Ok(ProfileIO.MaxProfileRules == 1000, "bounds: rule cap is pinned");
+        Ok(ProfileIO.ImportMaxTextLength == 1000000, "bounds: text cap is pinned");
+        var manySb = new System.Text.StringBuilder("{\"name\":\"Many\",\"rules\":[");
+        for (int i = 0; i <= ProfileIO.MaxProfileRules; i++)
+        {
+            if (i > 0) manySb.Append(",");
+            manySb.Append("{\"id\":\"r").Append(i).Append("\",\"name\":\"r\",\"enabled\":true,\"trigger\":{\"kind\":\"press\",\"buttons\":[\"A\"]},\"action\":{\"kind\":\"keys\",\"keys\":[\"Ctrl\",\"C\"]}}");
+        }
+        manySb.Append("]}");
+        var overCap = ProfileIO.ImportProfile(manySb.ToString());
+        Ok(overCap.Profile == null, "bounds: a profile over the rule cap is refused");
+        bool capReported = false;
+        foreach (var err in overCap.Errors)
+            if (err.StartsWith("rules: too many rules")) capReported = true;
+        Ok(capReported, "bounds: rule cap refusal is reported");
+        var atCapSb = new System.Text.StringBuilder("{\"name\":\"Many\",\"rules\":[");
+        for (int i = 0; i < ProfileIO.MaxProfileRules; i++)
+        {
+            if (i > 0) atCapSb.Append(",");
+            atCapSb.Append("{\"id\":\"r").Append(i).Append("\",\"name\":\"r\",\"enabled\":true,\"trigger\":{\"kind\":\"press\",\"buttons\":[\"A\"]},\"action\":{\"kind\":\"keys\",\"keys\":[\"Ctrl\",\"C\"]}}");
+        }
+        atCapSb.Append("]}");
+        var atCap = ProfileIO.ImportProfile(atCapSb.ToString());
+        Ok(atCap.Profile != null && atCap.Profile.Rules.Count == ProfileIO.MaxProfileRules,
+            "bounds: a profile at the rule cap is accepted");
+        var bigText = "{\"name\":\"Big " + new string('x', ProfileIO.ImportMaxTextLength) + "\",\"rules\":[]}";
+        var bigRes = ProfileIO.ImportProfile(bigText);
+        Ok(bigRes.Profile == null, "bounds: text over the cap is refused before parsing");
+        bool bigReported = false;
+        foreach (var err in bigRes.Errors)
+            if (err.StartsWith("json: input is too large")) bigReported = true;
+        Ok(bigReported, "bounds: text cap refusal is reported");
+
+        /* pre-read file bound (mirror of HC.IMPORT_MAX_FILE_BYTES):
+           UTF-8 costs at most 3 bytes per UTF-16 code unit, so a file
+           over ImportMaxFileBytes must exceed the text cap and can be
+           refused before reading */
+        Ok(ProfileIO.ImportMaxFileBytes == 3000000L, "bounds: file byte cap is pinned");
+        Ok(ProfileIO.ImportMaxFileBytes == (long)ProfileIO.ImportMaxTextLength * 3,
+            "bounds: file byte cap derives from the text cap");
+        Ok(!ProfileIO.FileTooLarge(0), "presize: empty file is not too large");
+        Ok(!ProfileIO.FileTooLarge(ProfileIO.ImportMaxFileBytes), "presize: file at the cap is not too large");
+        Ok(ProfileIO.FileTooLarge(ProfileIO.ImportMaxFileBytes + 1), "presize: file over the cap is too large");
     }
 
     /* ---------------- key map ---------------- */
