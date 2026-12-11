@@ -503,6 +503,15 @@
      truncation, matching the share-link rule. */
   HC.MAX_PROFILE_RULES = 1000;
   HC.IMPORT_MAX_TEXT_LENGTH = 1000000;
+  /* Pre-read file-size bound for the import picker. In UTF-8 a single
+     UTF-16 code unit costs at most 3 bytes (BMP characters encode to
+     1-3 bytes; characters outside the BMP take 4 bytes but decode to a
+     surrogate pair = 2 UTF-16 units, still 2 bytes per unit), so a file
+     larger than IMPORT_MAX_TEXT_LENGTH * 3 bytes is guaranteed to
+     decode to more characters than the text cap and can be refused
+     before FileReader allocates anything. Smaller files are read and
+     judged by importProfile as before. */
+  HC.IMPORT_MAX_FILE_BYTES = HC.IMPORT_MAX_TEXT_LENGTH * 3;
 
   HC.normalizeProfile = function (raw) {
     var errors = [];
@@ -2886,6 +2895,11 @@
     $('importFile').addEventListener('change', function () {
       var file = $('importFile').files[0];
       if (!file) return;
+      if (file.size > HC.IMPORT_MAX_FILE_BYTES) {
+        $('profileErr').textContent = t('importFailed') + 'json: input is too large (' + file.size + ' bytes > ' + HC.IMPORT_MAX_FILE_BYTES + ' bytes)';
+        $('importFile').value = '';
+        return;
+      }
       var reader = new FileReader();
       reader.onload = function () {
         var res = HC.importProfile(String(reader.result));

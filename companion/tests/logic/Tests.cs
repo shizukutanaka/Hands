@@ -247,6 +247,17 @@ internal static class Tests
         foreach (var err in bigRes.Errors)
             if (err.StartsWith("json: input is too large")) bigReported = true;
         Ok(bigReported, "bounds: text cap refusal is reported");
+
+        /* pre-read file bound (mirror of HC.IMPORT_MAX_FILE_BYTES):
+           UTF-8 costs at most 3 bytes per UTF-16 code unit, so a file
+           over ImportMaxFileBytes must exceed the text cap and can be
+           refused before reading */
+        Ok(ProfileIO.ImportMaxFileBytes == 3000000L, "bounds: file byte cap is pinned");
+        Ok(ProfileIO.ImportMaxFileBytes == (long)ProfileIO.ImportMaxTextLength * 3,
+            "bounds: file byte cap derives from the text cap");
+        Ok(!ProfileIO.FileTooLarge(0), "presize: empty file is not too large");
+        Ok(!ProfileIO.FileTooLarge(ProfileIO.ImportMaxFileBytes), "presize: file at the cap is not too large");
+        Ok(ProfileIO.FileTooLarge(ProfileIO.ImportMaxFileBytes + 1), "presize: file over the cap is too large");
     }
 
     /* ---------------- key map ---------------- */

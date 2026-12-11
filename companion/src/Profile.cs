@@ -75,6 +75,19 @@ namespace HandsCompanion
         public const int MaxProfileRules = 1000;
         public const int ImportMaxTextLength = 1000000;
 
+        /* Pre-read file-size bound, mirroring HC.IMPORT_MAX_FILE_BYTES:
+           in UTF-8 one UTF-16 code unit costs at most 3 bytes (BMP
+           characters take 1-3 bytes; non-BMP take 4 bytes but decode to
+           a 2-unit surrogate pair), so a file longer than
+           ImportMaxTextLength * 3 bytes must decode to more characters
+           than the text cap and can be refused before reading. */
+        public const long ImportMaxFileBytes = (long)ImportMaxTextLength * 3;
+
+        public static bool FileTooLarge(long fileBytes)
+        {
+            return fileBytes > ImportMaxFileBytes;
+        }
+
         private static readonly string[] TriggerKinds = { "press", "chord", "longpress", "double", "sequence" };
         private static readonly string[] ActionKinds = { "keys", "macro", "none" };
 

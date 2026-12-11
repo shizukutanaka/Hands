@@ -295,6 +295,20 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
       'bounds: text cap refusal is reported');
   }
 
+  /* pre-read file bound: file.size > IMPORT_MAX_FILE_BYTES guarantees a
+     decode over the text cap (UTF-8 costs <= 3 bytes per UTF-16 unit),
+     so the picker refuses before FileReader runs. */
+  eq(HC.IMPORT_MAX_FILE_BYTES, 3000000, 'bounds: file byte cap is pinned');
+  eq(HC.IMPORT_MAX_FILE_BYTES, HC.IMPORT_MAX_TEXT_LENGTH * 3, 'bounds: file byte cap derives from the text cap');
+  {
+    const handler = html.match(/\$\('importFile'\)\.addEventListener\('change', function \(\) \{([\s\S]*?)readAsText/);
+    ok(!!handler, 'presize: importFile change handler found');
+    ok(handler && /file\.size > HC\.IMPORT_MAX_FILE_BYTES/.test(handler[1]),
+      'presize: handler checks file.size against IMPORT_MAX_FILE_BYTES before reading');
+    ok(handler && /profileErr/.test(handler[1]) && /\$\('importFile'\)\.value = ''/.test(handler[1]),
+      'presize: oversized file reports a reason and resets the input');
+  }
+
   const dupA = rule('press', ['A']); dupA.id = 'dup-rule';
   const dupB = rule('press', ['B']); dupB.id = 'dup-rule';
   const dupImport = HC.importProfile(JSON.stringify({ name: 'Dup', rules: [dupA, dupB] }));
