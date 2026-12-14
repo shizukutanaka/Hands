@@ -210,6 +210,82 @@ internal static class Tests
         foreach (var err in ProfileIO.ImportProfile("{\"name\":\"NullRules\",\"rules\":null}").Errors)
             if (err.StartsWith("rules: must be an array")) nullRulesReported = true;
         Ok(nullRulesReported, "json: null rules container is reported");
+        /* string field length caps (mirror of the HC field-cap tests):
+           names truncate deterministically, overlong tokens keep the
+           existing token-list rejection, and overlong ids regenerate. */
+        var maxNameField = typeof(ProfileIO).GetField("MaxNameLength");
+        var maxTokenField = typeof(ProfileIO).GetField("MaxTokenLength");
+        var maxIdField = typeof(ProfileIO).GetField("MaxIdLength");
+        Ok(maxNameField != null && (int)maxNameField.GetValue(null) == 256, "field caps: name cap is pinned");
+        Ok(maxTokenField != null && (int)maxTokenField.GetValue(null) == 64, "field caps: token cap is pinned");
+        Ok(maxIdField != null && (int)maxIdField.GetValue(null) == 128, "field caps: id cap is pinned");
+        string longName = new string('n', 900000);
+        var longNamedRule = RawRule("press", List("A"), null, null);
+        longNamedRule["name"] = longName;
+        var longNames = ProfileIO.NormalizeProfile(Dict("name", longName, "rules", List(longNamedRule)));
+        Ok(longNames.Profile != null && longNames.Errors.Count == 0,
+            "field caps: oversized names are accepted for deterministic truncation");
+        Ok(longNames.Profile != null && longNames.Profile.Name == longName.Substring(0, 256),
+            "field caps: 900,000-character profile name truncates to 256");
+        Ok(longNames.Profile != null && longNames.Profile.Rules.Count == 1
+            && longNames.Profile.Rules[0].Name == longName.Substring(0, 256),
+            "field caps: 900,000-character rule name truncates to 256");
+        var normalNames = ProfileIO.NormalizeProfile(Dict("name", "Normal", "rules", List(RawRule("press", List("A"), null, null))));
+        Ok(normalNames.Profile != null && normalNames.Profile.Name == "Normal",
+            "field caps: ordinary profile name is unchanged");
+        Ok(normalNames.Profile != null && normalNames.Profile.Rules.Count == 1
+            && normalNames.Profile.Rules[0].Name == "press",
+            "field caps: ordinary rule name is unchanged");
+
+        string token64 = new string('t', 64);
+        string token65 = new string('t', 65);
+        var tokenOk = ProfileIO.NormalizeRule(
+            Dict("trigger", Dict("kind", "press", "buttons", List(token64)),
+                 "action", Dict("kind", "keys", "keys", List(token64))),
+            new List<string>());
+        Ok(tokenOk != null && tokenOk.Trigger.Buttons[0] == token64 && tokenOk.Action.Keys[0] == token64,
+            "field caps: 64-character button/key tokens are accepted");
+        var badButtonErrors = new List<string>();
+        var badButton = ProfileIO.NormalizeRule(
+            Dict("trigger", Dict("kind", "press", "buttons", List(token65)), "action", KeysAction()),
+            badButtonErrors);
+        Ok(badButton == null, "field caps: 65-character button token is rejected");
+        bool badButtonReported = false;
+        foreach (var err in badButtonErrors)
+            if (err.StartsWith("trigger.buttons:")) badButtonReported = true;
+        Ok(badButtonReported, "field caps: oversized button token carries the existing trigger reason");
+        var badKeyErrors = new List<string>();
+        var badKey = ProfileIO.NormalizeRule(
+            Dict("trigger", Dict("kind", "press", "buttons", List("A")),
+                 "action", Dict("kind", "keys", "keys", List(token65))),
+            badKeyErrors);
+        Ok(badKey == null, "field caps: 65-character key token is rejected");
+        bool badKeyReported = false;
+        foreach (var err in badKeyErrors)
+            if (err.StartsWith("action.keys:")) badKeyReported = true;
+        Ok(badKeyReported, "field caps: oversized key token carries the existing action reason");
+
+        string id128 = new string('i', 128);
+        string id129 = new string('i', 129);
+        var exactIdRule = RawRule("press", List("A"), null, null);
+        exactIdRule["id"] = id128;
+        var exactIds = ProfileIO.NormalizeProfile(Dict("id", id128, "name", "P", "rules", List(exactIdRule)));
+        Ok(exactIds.Profile != null && exactIds.Profile.Id == id128,
+            "field caps: 128-character profile id is unchanged");
+        Ok(exactIds.Profile != null && exactIds.Profile.Rules.Count == 1 && exactIds.Profile.Rules[0].Id == id128,
+            "field caps: 128-character rule id is unchanged");
+        var longIdRule = RawRule("press", List("A"), null, null);
+        longIdRule["id"] = id129;
+        var longRuleId = ProfileIO.NormalizeProfile(Dict("id", "p-long-rule-id", "name", "P", "rules", List(longIdRule)));
+        Ok(longRuleId.Profile != null && longRuleId.Profile.Rules.Count == 1
+            && longRuleId.Profile.Rules[0].Id != id129 && longRuleId.Profile.Rules[0].Id.Length <= 128,
+            "field caps: 129-character rule id is regenerated");
+        var longProfileId = ProfileIO.NormalizeProfile(Dict("id", id129, "name", "P", "rules", List(RawRule("press", List("A"), null, null))));
+        Ok(longProfileId.Profile != null && longProfileId.Profile.Id != id129 && longProfileId.Profile.Id.Length <= 128,
+            "field caps: 129-character profile id is regenerated");
+        Ok(longRuleId.Errors.Count == 0, "field caps: overlong rule id regenerates without a profile error");
+        Ok(longProfileId.Errors.Count == 0, "field caps: overlong profile id regenerates without a profile error");
+
         var env = ProfileIO.ImportProfile("{\"app\":\"hands\",\"version\":1,\"profile\":{\"name\":\"Env\",\"rules\":[]}}");
         Ok(env.Profile != null && env.Profile.Name == "Env" && env.Errors.Count == 0, "json: envelope accepted");
 
