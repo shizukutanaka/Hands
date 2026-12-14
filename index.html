@@ -342,6 +342,8 @@
   var idCounter = 0;
   function genId(prefix) { idCounter += 1; return prefix + '-' + idCounter.toString(36) + '-' + Math.floor(Math.random() * 1e9).toString(36); }
   function isStr(v) { return typeof v === 'string' && v.length > 0; }
+  function isUsableId(v) { return isStr(v) && v.length <= HC.MAX_ID_LENGTH; }
+  function capName(v) { return v.length > HC.MAX_NAME_LENGTH ? v.slice(0, HC.MAX_NAME_LENGTH) : v; }
 
   /* Clean a list of button/key tokens. Returns null on any invalid entry.
      dedupe=true collapses repeats (sets); sequence triggers keep order+repeats. */
@@ -351,7 +353,7 @@
     var out = [], seen = {};
     for (var i = 0; i < list.length; i++) {
       var v = list[i];
-      if (!isStr(v)) return null;
+      if (!isStr(v) || v.length > HC.MAX_TOKEN_LENGTH) return null;
       if (dedupe) { if (seen[v]) continue; seen[v] = true; }
       out.push(v);
     }
@@ -441,8 +443,8 @@
       errors.push('rule.enabled: must be a boolean'); return null;
     }
     return {
-      id: isStr(raw.id) ? raw.id : genId('rule'),
-      name: typeof raw.name === 'string' ? raw.name : '',
+      id: isUsableId(raw.id) ? raw.id : genId('rule'),
+      name: typeof raw.name === 'string' ? capName(raw.name) : '',
       enabled: raw.enabled !== false,
       trigger: trigger,
       action: action
@@ -501,6 +503,9 @@
      pretty-printed) and far below the ~100M-character inputs that crash
      the parser. Over the bound is a refusal with a reason, never a
      truncation, matching the share-link rule. */
+  HC.MAX_NAME_LENGTH = 256;
+  HC.MAX_TOKEN_LENGTH = 64;
+  HC.MAX_ID_LENGTH = 128;
   HC.MAX_PROFILE_RULES = 1000;
   HC.IMPORT_MAX_TEXT_LENGTH = 1000000;
   /* Pre-read file-size bound for the import picker. In UTF-8 a single
@@ -542,7 +547,7 @@
       var r = HC.normalizeRule(rawRules[i], rErrors);
       if (r) {
         rules.push(r);
-        if (rawRules[i] && typeof rawRules[i] === 'object' && !isStr(rawRules[i].id)) regeneratedId = true;
+        if (rawRules[i] && typeof rawRules[i] === 'object' && !isUsableId(rawRules[i].id)) regeneratedId = true;
       }
       else errors.push('rules[' + i + ']: ' + rErrors.join('; '));
     }
@@ -558,11 +563,11 @@
       usedRuleIds[rules[k].id] = true;
     }
     var profileId;
-    if (isStr(raw.id)) profileId = raw.id;
+    if (isUsableId(raw.id)) profileId = raw.id;
     else { profileId = genId('profile'); regeneratedId = true; }
     var profile = {
       id: profileId,
-      name: typeof raw.name === 'string' && raw.name ? raw.name : 'Profile',
+      name: typeof raw.name === 'string' && raw.name ? capName(raw.name) : 'Profile',
       rules: rules
     };
     var target = HC.normalizeTarget(raw.target, errors);

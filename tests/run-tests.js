@@ -233,6 +233,70 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
     'norm: enabled false honored');
 }
 
+/* ---- string field length caps ---- */
+{
+  eq(HC.MAX_NAME_LENGTH, 256, 'field caps: name cap is pinned');
+  eq(HC.MAX_TOKEN_LENGTH, 64, 'field caps: token cap is pinned');
+  eq(HC.MAX_ID_LENGTH, 128, 'field caps: id cap is pinned');
+
+  const longName = 'n'.repeat(900000);
+  const longNamedRule = rule('press', ['A']);
+  longNamedRule.name = longName;
+  const longNames = HC.normalizeProfile({ name: longName, rules: [longNamedRule] });
+  eq(longNames.errors, [], 'field caps: oversized names are accepted for deterministic truncation');
+  ok(longNames.profile.name.length === 256 && longNames.profile.name === longName.slice(0, 256),
+    'field caps: 900,000-character profile name truncates to 256');
+  ok(longNames.profile.rules[0].name.length === 256 && longNames.profile.rules[0].name === longName.slice(0, 256),
+    'field caps: 900,000-character rule name truncates to 256');
+  const normalNames = HC.normalizeProfile({ name: 'Normal', rules: [rule('press', ['A'])] });
+  eq(normalNames.profile.name, 'Normal', 'field caps: ordinary profile name is unchanged');
+  eq(normalNames.profile.rules[0].name, 'press', 'field caps: ordinary rule name is unchanged');
+
+  const token64 = 't'.repeat(64);
+  const token65 = 't'.repeat(65);
+  const tokenOk = HC.normalizeRule({
+    trigger: { kind: 'press', buttons: [token64] },
+    action: { kind: 'keys', keys: [token64] }
+  }, []);
+  ok(tokenOk && tokenOk.trigger.buttons[0] === token64 && tokenOk.action.keys[0] === token64,
+    'field caps: 64-character button/key tokens are accepted');
+  const badButtonErrors = [];
+  eq(HC.normalizeRule({
+    trigger: { kind: 'press', buttons: [token65] },
+    action: KEYS
+  }, badButtonErrors), null, 'field caps: 65-character button token is rejected');
+  ok(badButtonErrors.some(function (e) { return e.indexOf('trigger.buttons:') === 0; }),
+    'field caps: oversized button token carries the existing trigger reason');
+  const badKeyErrors = [];
+  eq(HC.normalizeRule({
+    trigger: { kind: 'press', buttons: ['A'] },
+    action: { kind: 'keys', keys: [token65] }
+  }, badKeyErrors), null, 'field caps: 65-character key token is rejected');
+  ok(badKeyErrors.some(function (e) { return e.indexOf('action.keys:') === 0; }),
+    'field caps: oversized key token carries the existing action reason');
+
+  const id128 = 'i'.repeat(128);
+  const id129 = 'i'.repeat(129);
+  const exactIdRule = rule('press', ['A']);
+  exactIdRule.id = id128;
+  const exactIds = HC.normalizeProfile({ id: id128, name: 'P', rules: [exactIdRule] });
+  eq(exactIds.profile.id, id128, 'field caps: 128-character profile id is unchanged');
+  eq(exactIds.profile.rules[0].id, id128, 'field caps: 128-character rule id is unchanged');
+  eq(exactIds.regeneratedId, false, 'field caps: cap-length ids need no regeneration');
+  const longIdRule = rule('press', ['A']);
+  longIdRule.id = id129;
+  const longRuleId = HC.normalizeProfile({ id: 'p-long-rule-id', name: 'P', rules: [longIdRule] });
+  ok(longRuleId.profile.rules[0].id !== id129 && longRuleId.profile.rules[0].id.length <= 128,
+    'field caps: 129-character rule id is regenerated');
+  eq(longRuleId.regeneratedId, true, 'field caps: regenerated overlong rule id is marked for repair');
+  const longProfileId = HC.normalizeProfile({ id: id129, name: 'P', rules: [rule('press', ['A'])] });
+  ok(longProfileId.profile.id !== id129 && longProfileId.profile.id.length <= 128,
+    'field caps: 129-character profile id is regenerated');
+  eq(longProfileId.regeneratedId, true, 'field caps: regenerated overlong profile id is marked for repair');
+  eq(longRuleId.errors, [], 'field caps: overlong rule id regenerates without a profile error');
+  eq(longProfileId.errors, [], 'field caps: overlong profile id regenerates without a profile error');
+}
+
 /* ---- profiles & JSON ---- */
 {
   const profile = {

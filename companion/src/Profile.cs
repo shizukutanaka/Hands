@@ -72,6 +72,9 @@ namespace HandsCompanion
            profile as a whole is bounded like every nested collection,
            and oversize input is refused with a reason before parsing
            instead of exhausting memory. See index.html for the sizing. */
+        public const int MaxNameLength = 256;
+        public const int MaxTokenLength = 64;
+        public const int MaxIdLength = 128;
         public const int MaxProfileRules = 1000;
         public const int ImportMaxTextLength = 1000000;
 
@@ -108,6 +111,10 @@ namespace HandsCompanion
 
         private static bool IsStr(object v) { return v is string && ((string)v).Length > 0; }
 
+        private static bool IsUsableId(object v) { return IsStr(v) && ((string)v).Length <= MaxIdLength; }
+
+        private static string CapName(string v) { return v.Length > MaxNameLength ? v.Substring(0, MaxNameLength) : v; }
+
         private static Dictionary<string, object> AsDict(object v)
         {
             return v as Dictionary<string, object>;
@@ -129,7 +136,7 @@ namespace HandsCompanion
             var seen = new HashSet<string>();
             for (int i = 0; i < list.Count; i++)
             {
-                if (!IsStr(list[i])) return null;
+                if (!IsStr(list[i]) || ((string)list[i]).Length > MaxTokenLength) return null;
                 string v = (string)list[i];
                 if (dedupe)
                 {
@@ -281,8 +288,8 @@ namespace HandsCompanion
             }
             return new Rule
             {
-                Id = IsStr(Get(raw, "id")) ? (string)Get(raw, "id") : GenId("rule"),
-                Name = Get(raw, "name") is string ? (string)Get(raw, "name") : "",
+                Id = IsUsableId(Get(raw, "id")) ? (string)Get(raw, "id") : GenId("rule"),
+                Name = Get(raw, "name") is string ? CapName((string)Get(raw, "name")) : "",
                 Enabled = !(enabledRaw is bool && (bool)enabledRaw == false),
                 Trigger = trigger,
                 Action = action
@@ -387,8 +394,8 @@ namespace HandsCompanion
             {
                 Profile = new Profile
                 {
-                    Id = IsStr(Get(raw, "id")) ? (string)Get(raw, "id") : GenId("profile"),
-                    Name = (nameRaw is string && ((string)nameRaw).Length > 0) ? (string)nameRaw : "Profile",
+                    Id = IsUsableId(Get(raw, "id")) ? (string)Get(raw, "id") : GenId("profile"),
+                    Name = (nameRaw is string && ((string)nameRaw).Length > 0) ? CapName((string)nameRaw) : "Profile",
                     Rules = rules,
                     Target = target
                 },
