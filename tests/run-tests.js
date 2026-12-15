@@ -578,6 +578,48 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
     eq(valid.api.store.padPresets, validValue, 'padPresets: valid entries are preserved');
     eq(valid.writes.length, 0, 'padPresets: valid entries do not trigger a repair save');
 
+    const id128 = 'i'.repeat(128);
+    const id129 = 'i'.repeat(129);
+    const capValue = {};
+    capValue[id128] = id128;
+    const capEntries = loadWith(capValue, 'cap-length entries');
+    eq(capEntries.api.store.padPresets, capValue, 'padPresets bounds: 128-character keys and preset ids are preserved');
+    eq(capEntries.writes.length, 0, 'padPresets bounds: cap-length entries do not trigger a repair save');
+
+    const overKeyValue = {};
+    overKeyValue[id129] = 'standard';
+    const overKey = loadWith(overKeyValue, 'a 129-character key');
+    eq(overKey.api.store.padPresets, {}, 'padPresets bounds: a 129-character key is refused');
+    ok(overKey.api.storageWarnings().some(function (e) {
+      return e.indexOf('padPresets[0]: device id is too long (129 characters > 128 characters)') === 0;
+    }), 'padPresets bounds: an overlong key is reported with its length and cap');
+    eq(JSON.parse(overKey.writes[0] || '{}').padPresets, {}, 'padPresets bounds: overlong-key repair is saved');
+
+    const overValue = loadWith({ pad1: id129 }, 'a 129-character preset id');
+    eq(overValue.api.store.padPresets, {}, 'padPresets bounds: a 129-character preset id is refused');
+    ok(overValue.api.storageWarnings().some(function (e) {
+      return e.indexOf('padPresets[0]: preset id is too long (129 characters > 128 characters)') === 0;
+    }), 'padPresets bounds: an overlong preset id is reported with its length and cap');
+    eq(JSON.parse(overValue.writes[0] || '{}').padPresets, {}, 'padPresets bounds: overlong-preset repair is saved');
+
+    const hugeKey = 'k'.repeat(900001);
+    const hugeValue = 'v'.repeat(900000);
+    const hugePads = {};
+    hugePads[hugeKey] = hugeValue;
+    const huge = loadWith(hugePads, 'huge key and preset id regression');
+    eq(huge.api.store.padPresets, {}, 'padPresets bounds: a huge key/preset pair is refused');
+    ok(huge.api.storageWarnings().some(function (e) { return e.indexOf('900001 characters > 128 characters') >= 0; }),
+      'padPresets bounds: a huge key is reported by measured length');
+    ok(huge.api.storageWarnings().every(function (e) { return e.length < 200; }),
+      'padPresets bounds: a huge key is not copied into the warning');
+
+    const hugePreset = loadWith({ pad1: hugeValue }, 'huge preset id regression');
+    eq(hugePreset.api.store.padPresets, {}, 'padPresets bounds: a huge preset id is refused');
+    ok(hugePreset.api.storageWarnings().some(function (e) { return e.indexOf('900000 characters > 128 characters') >= 0; }),
+      'padPresets bounds: a huge preset id is reported by measured length');
+    ok(hugePreset.api.storageWarnings().every(function (e) { return e.length < 200; }),
+      'padPresets bounds: a huge preset id is not copied into the warning');
+
     function loadProfiles(profiles, label) {
       const firstObject = profiles.filter(function (p) { return p && typeof p === 'object' && !Array.isArray(p); })[0] || {};
       const h = persistenceHarness(JSON.stringify({ v: 1, lang: 'ja', profiles: profiles, activeId: firstObject.id || null, padPresets: {} }));
@@ -758,6 +800,43 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
     const selected = activeIdHarness({ v: 1, lang: 'ja', profiles: storedProfiles(), activeId: 'p-second', padPresets: {} });
     eq(selected.api.store.activeId, 'p-second', 'storage activeId: a valid stored selection is kept');
     eq(selected.api.storageWarnings(), [], 'storage activeId: a valid stored selection produces no warning');
+
+    const activeId128 = 'a'.repeat(128);
+    const capIdProfiles = [
+      HC.normalizeProfile({ id: 'p-first', name: 'First', rules: [validRule] }).profile,
+      HC.normalizeProfile({ id: activeId128, name: 'Cap', rules: [validRule] }).profile
+    ];
+    const capSelected = activeIdHarness({ v: 1, lang: 'ja', profiles: capIdProfiles, activeId: activeId128, padPresets: {} });
+    eq(capSelected.api.store.activeId, activeId128, 'storage activeId bounds: a 128-character stored selection is kept');
+    eq(capSelected.api.storageWarnings(), [], 'storage activeId bounds: a cap-length stored selection produces no warning');
+
+    const activeId129 = 'a'.repeat(129);
+    const overSelected = activeIdHarness({ v: 1, lang: 'ja', profiles: storedProfiles(), activeId: activeId129, padPresets: {} });
+    eq(overSelected.api.store.activeId, 'p-first', 'storage activeId bounds: a 129-character stored selection falls back to the first profile');
+    ok(overSelected.api.storageWarnings().some(function (e) {
+      return e.indexOf('activeId: stored selection is too long (129 characters > 128 characters); the first profile was selected') === 0;
+    }), 'storage activeId bounds: an overlong stored selection is reported with its length and cap');
+    eq(overSelected.api.storageLoadFailedText(), '', 'storage activeId bounds: an overlong stored selection is a warning, not a load failure');
+
+    const hugeActiveId = 'x'.repeat(900000);
+    const hugeSelection = activeIdHarness({ v: 1, lang: 'ja', profiles: storedProfiles(), activeId: hugeActiveId, padPresets: {} });
+    eq(hugeSelection.api.store.activeId, 'p-first', 'storage activeId bounds: a huge stored selection is refused');
+    ok(hugeSelection.api.storageWarnings().some(function (e) { return e.indexOf('900000 characters > 128 characters') >= 0; }),
+      'storage activeId bounds: a huge stored selection is reported by measured length');
+    ok(hugeSelection.api.storageWarnings().every(function (e) { return e.length < 200; }),
+      'storage activeId bounds: a huge stored selection is not copied into the warning');
+
+    const legacyLongId = 'l'.repeat(129);
+    const legacySelection = activeIdHarness({ v: 1, lang: 'ja', profiles: [
+      { id: 'p-first', name: 'First', rules: [validRule] },
+      { id: legacyLongId, name: 'Legacy', rules: [validRule] }
+    ], activeId: legacyLongId, padPresets: {} });
+    eq(legacySelection.api.store.activeId, legacySelection.api.store.profiles[1].id,
+      'storage activeId bounds: a legacy overlong profile id keeps its selection under the regenerated id');
+    eq(legacySelection.api.storageWarnings(), [],
+      'storage activeId bounds: a recoverable legacy overlong selection produces no repoint warning');
+    ok(legacySelection.writes.length > 0,
+      'storage activeId bounds: a recovered legacy overlong selection is saved as a repair');
 
     const emptyStore = activeIdHarness({ v: 1, lang: 'ja', profiles: [], activeId: null, padPresets: {} });
     eq(emptyStore.api.storageWarnings(), [], 'storage activeId: an empty store with no selection is not a repoint and stays silent');

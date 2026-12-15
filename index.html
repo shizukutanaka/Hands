@@ -1905,23 +1905,33 @@
   }
 
   function normalizePadPresets(raw) {
-    var presets = {};
-    if (raw === undefined) return { presets: presets, changed: false };
+    var presets = {}, errors = [];
+    if (raw === undefined) return { presets: presets, changed: false, errors: errors };
     var plain = !!raw && typeof raw === 'object' && !Array.isArray(raw);
     if (plain) {
       var proto = Object.getPrototypeOf(raw);
       plain = proto === Object.prototype || proto === null;
     }
-    if (!plain) return { presets: presets, changed: true };
+    if (!plain) return { presets: presets, changed: true, errors: errors };
     var changed = false;
-    Object.keys(raw).forEach(function (key) {
+    Object.keys(raw).forEach(function (key, index) {
       var value = raw[key];
+      if (key.length > HC.MAX_ID_LENGTH) {
+        changed = true;
+        errors.push('padPresets[' + index + ']: device id is too long (' + key.length + ' characters > ' + HC.MAX_ID_LENGTH + ' characters)');
+        return;
+      }
       if (typeof value === 'string' && value.length) {
+        if (value.length > HC.MAX_ID_LENGTH) {
+          changed = true;
+          errors.push('padPresets[' + index + ']: preset id is too long (' + value.length + ' characters > ' + HC.MAX_ID_LENGTH + ' characters)');
+          return;
+        }
         if (key === '__proto__') Object.defineProperty(presets, key, { value: value, enumerable: true, configurable: true, writable: true });
         else presets[key] = value;
       } else changed = true;
     });
-    return { presets: presets, changed: changed };
+    return { presets: presets, changed: changed, errors: errors };
   }
 
   function starterProfile() {
@@ -1953,7 +1963,7 @@
     }
   }
   function loadStore() {
-    var raw = null, repaired = false, selectionTarget = null, regeneratedId = false;
+    var raw = null, repaired = false, selectionTarget = null, regeneratedId = false, overlongActiveId = '';
     storageLoadErrors = [];
     storageLoadError = '';
     try { raw = localStorage.getItem(LS_KEY); } catch (e) { storageLoadError = (e && e.message) || 'storage unavailable'; }
@@ -1988,9 +1998,15 @@
               storageLoadErrors.push('profiles[' + index + ']: ' + err);
             });
           });
-          store.activeId = data.activeId;
+          if (typeof data.activeId === 'string' && data.activeId.length > HC.MAX_ID_LENGTH) {
+            overlongActiveId = 'activeId: stored selection is too long (' + data.activeId.length + ' characters > ' + HC.MAX_ID_LENGTH + ' characters)';
+            store.activeId = null;
+          } else {
+            store.activeId = data.activeId;
+          }
           var padPresets = normalizePadPresets(data.padPresets);
           store.padPresets = padPresets.presets;
+          padPresets.errors.forEach(function (err) { storageLoadErrors.push(err); });
           if (data.lang && I18N[data.lang]) lang = data.lang;
           // A regenerated id is a repair like any other: if it is not
           // saved, the next load regenerates a different random id again,
@@ -2027,7 +2043,8 @@
       // load failure: the profiles themselves read fine, so saving stays
       // allowed (unlike the storageLoadError cases above).
       store.activeId = store.profiles[0].id;
-      storageLoadErrors.push('activeId: no profile matches the stored selection; the first profile was selected');
+      if (overlongActiveId) storageLoadErrors.push(overlongActiveId + '; the first profile was selected');
+      else storageLoadErrors.push('activeId: no profile matches the stored selection; the first profile was selected');
     }
     if (repaired) saveStore();
   }
