@@ -238,6 +238,8 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
   eq(HC.MAX_NAME_LENGTH, 256, 'field caps: name cap is pinned');
   eq(HC.MAX_TOKEN_LENGTH, 64, 'field caps: token cap is pinned');
   eq(HC.MAX_ID_LENGTH, 128, 'field caps: id cap is pinned');
+  eq(HC.MAX_PAD_PRESET_ENTRIES, 128, 'storage bounds: pad preset entry cap is pinned');
+  eq(HC.STORAGE_MAX_TEXT_LENGTH, 1000000, 'storage bounds: whole-store text cap is pinned');
 
   const longName = 'n'.repeat(900000);
   const longNamedRule = rule('press', ['A']);
@@ -544,7 +546,7 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
         setItem: setItem || function (key, value) { writes.push(value); memory.value = value; }
       };
       const boot = new Function('localStorage', 'HC', 'I18N', 't', 'lang',
-        '"use strict";' + pm[1] + '\nreturn { loadStore: loadStore, saveStore: saveStore, store: store, storageLoadResultText: storageLoadResultText, storageLoadFailedText: storageLoadFailedText, storageSaveResultText: storageSaveResultText, storageWarnings: function () { return storageLoadErrors; } };'
+        '"use strict";' + pm[1] + '\nreturn { loadStore: loadStore, saveStore: saveStore, store: store, storageLoadResultText: storageLoadResultText, storageLoadFailedText: storageLoadFailedText, storageSaveResultText: storageSaveResultText, storageWarnings: function () { return storageLoadErrors; }, rememberPadPreset: rememberPadPreset };'
       );
       return { api: boot(localStorage, HC, { ja: {} }, function (key) { return key; }, 'ja'), writes: writes };
     }
@@ -605,9 +607,9 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
     const hugeKey = 'k'.repeat(900001);
     const hugeValue = 'v'.repeat(900000);
     const hugePads = {};
-    hugePads[hugeKey] = hugeValue;
-    const huge = loadWith(hugePads, 'huge key and preset id regression');
-    eq(huge.api.store.padPresets, {}, 'padPresets bounds: a huge key/preset pair is refused');
+    hugePads[hugeKey] = 'standard';
+    const huge = loadWith(hugePads, 'huge key regression');
+    eq(huge.api.store.padPresets, {}, 'padPresets bounds: a huge key is refused');
     ok(huge.api.storageWarnings().some(function (e) { return e.indexOf('900001 characters > 128 characters') >= 0; }),
       'padPresets bounds: a huge key is reported by measured length');
     ok(huge.api.storageWarnings().every(function (e) { return e.length < 200; }),
@@ -619,6 +621,96 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
       'padPresets bounds: a huge preset id is reported by measured length');
     ok(hugePreset.api.storageWarnings().every(function (e) { return e.length < 200; }),
       'padPresets bounds: a huge preset id is not copied into the warning');
+
+    function presetEntries(count) {
+      const out = {};
+      for (let i = 0; i < count; i++) out['pad-' + i] = 'standard';
+      return out;
+    }
+    const entryCap = loadWith(presetEntries(HC.MAX_PAD_PRESET_ENTRIES), 'exactly the entry cap');
+    eq(Object.keys(entryCap.api.store.padPresets).length, HC.MAX_PAD_PRESET_ENTRIES,
+      'padPresets total bounds: exactly 128 entries are preserved');
+    eq(entryCap.api.storageWarnings(), [], 'padPresets total bounds: exactly 128 entries produce no warning');
+    eq(entryCap.writes.length, 0, 'padPresets total bounds: exactly 128 entries do not trigger a repair save');
+
+    const overEntryCap = loadWith(presetEntries(HC.MAX_PAD_PRESET_ENTRIES + 1), 'one over the entry cap');
+    eq(Object.keys(overEntryCap.api.store.padPresets).length, HC.MAX_PAD_PRESET_ENTRIES,
+      'padPresets total bounds: entries over the cap are dropped');
+    eq(overEntryCap.api.store.padPresets['pad-0'], 'standard',
+      'padPresets total bounds: an in-cap entry is preserved');
+    eq(overEntryCap.api.store.padPresets['pad-128'], undefined,
+      'padPresets total bounds: the entry at the first over-cap index is dropped');
+    ok(overEntryCap.api.storageWarnings().some(function (e) {
+      return e === 'padPresets: too many entries (129 > 128); entries at indexes 128..128 were dropped';
+    }), 'padPresets total bounds: dropped entries are reported by count, cap, and indexes');
+    eq(Object.keys(JSON.parse(overEntryCap.writes[0] || '{}').padPresets).length, HC.MAX_PAD_PRESET_ENTRIES,
+      'padPresets total bounds: the repair save retains only the in-cap entries');
+
+    const runtimePads = persistenceHarness(null);
+    let acceptedWithinCap = true;
+    for (let i = 0; i < HC.MAX_PAD_PRESET_ENTRIES; i++) {
+      if (runtimePads.api.rememberPadPreset('pad-' + i, 'standard') !== '') acceptedWithinCap = false;
+    }
+    ok(acceptedWithinCap, 'padPresets write bounds: all entries within the cap are accepted');
+    const refusal = runtimePads.api.rememberPadPreset('pad-128', 'standard');
+    ok(refusal.indexOf('padPresets: too many entries (129 > 128)') === 0,
+      'padPresets write bounds: a new entry over the cap is refused with count and cap');
+    ok(refusal.indexOf('not saved') >= 0,
+      'padPresets write bounds: the refusal says the new selection was not saved');
+    eq(Object.keys(runtimePads.api.store.padPresets).length, HC.MAX_PAD_PRESET_ENTRIES,
+      'padPresets write bounds: a refused new entry is not added');
+    eq(runtimePads.api.store.padPresets['pad-128'], undefined,
+      'padPresets write bounds: the refused device id is absent');
+    eq(runtimePads.api.rememberPadPreset('pad-0', 'generic'), '',
+      'padPresets write bounds: updating an existing entry is still allowed at the cap');
+    eq(runtimePads.api.store.padPresets['pad-0'], 'generic',
+      'padPresets write bounds: the existing entry update is applied');
+
+    function paddedStore(paddingLength) {
+      const profile = HC.normalizeProfile({ id: 'p-total', name: 'Total', rules: [rule('press', ['A'])] }).profile;
+      const base = JSON.stringify({ v: 1, lang: 'ja', profiles: [profile], activeId: 'p-total', padPresets: {} });
+      return base.slice(0, -1) + ',"padding":"' + 'x'.repeat(paddingLength) + '"}';
+    }
+    const paddingForCap = (function () {
+      const probe = paddedStore(0);
+      return HC.STORAGE_MAX_TEXT_LENGTH - probe.length;
+    })();
+    const exactTextRaw = paddedStore(paddingForCap);
+    const exactText = persistenceHarness(exactTextRaw);
+    eq(exactTextRaw.length, HC.STORAGE_MAX_TEXT_LENGTH,
+      'storage total bounds: test fixture can exactly reach the whole-store text cap');
+    exactText.api.loadStore();
+    eq(exactText.api.store.activeId, 'p-total', 'storage total bounds: a store exactly at the text cap loads normally');
+    eq(exactText.api.storageLoadFailedText(), '', 'storage total bounds: a cap-length store is not a load failure');
+    eq(exactText.api.storageWarnings(), [], 'storage total bounds: a cap-length store produces no warning');
+
+    const overTextRaw = paddedStore(paddingForCap + 1);
+    const overText = persistenceHarness(overTextRaw);
+    overText.api.loadStore();
+    ok(overTextRaw.length > HC.STORAGE_MAX_TEXT_LENGTH, 'storage total bounds: over-cap fixture is over the text cap');
+    ok(overText.api.storageLoadFailedText().indexOf('storageLoadFailed') === 0,
+      'storage total bounds: an over-cap store uses the localized load-failure prefix');
+    ok(overText.api.storageLoadFailedText().indexOf('stored data is too large (' + overTextRaw.length + ' characters > ' + HC.STORAGE_MAX_TEXT_LENGTH + ' characters)') >= 0,
+      'storage total bounds: an over-cap store is reported by measured length and cap');
+    eq(overText.api.storageWarnings(), [], 'storage total bounds: an over-cap store is a load failure, not a partial-restore warning');
+    overText.api.saveStore();
+    eq(overText.writes.length, 0, 'storage total bounds: save after an over-cap load never overwrites the stored data');
+
+    const largeSave = persistenceHarness(null);
+    largeSave.api.store.profiles = [{ id: 'p-large-save', name: 'x'.repeat(HC.STORAGE_MAX_TEXT_LENGTH), rules: [] }];
+    largeSave.api.store.activeId = 'p-large-save';
+    largeSave.api.saveStore();
+    eq(largeSave.writes.length, 0, 'storage total bounds: an over-cap serialized store is not written');
+    ok(largeSave.api.storageSaveResultText().indexOf('storageSaveFailed') === 0,
+      'storage total bounds: an over-cap save uses the localized save-failure prefix');
+    ok(largeSave.api.storageSaveResultText().indexOf('characters > ' + HC.STORAGE_MAX_TEXT_LENGTH + ' characters') >= 0,
+      'storage total bounds: an over-cap save is reported by measured length and cap');
+    ok(largeSave.api.storageSaveResultText().indexOf('changes were not saved') >= 0,
+      'storage total bounds: an over-cap save says what was not written');
+    largeSave.api.store.profiles[0].name = 'small enough';
+    largeSave.api.saveStore();
+    eq(largeSave.writes.length, 1, 'storage total bounds: reducing the store below the cap allows saving again');
+    eq(largeSave.api.storageSaveResultText(), '', 'storage total bounds: a successful save clears the over-cap failure');
 
     function loadProfiles(profiles, label) {
       const firstObject = profiles.filter(function (p) { return p && typeof p === 'object' && !Array.isArray(p); })[0] || {};
@@ -680,7 +772,7 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
 
     function storageHarness(localStorage) {
       const boot = new Function('localStorage', 'HC', 'I18N', 't', 'lang',
-        '"use strict";' + pm[1] + '\nreturn { loadStore: loadStore, saveStore: saveStore, store: store, storageLoadResultText: storageLoadResultText, storageLoadFailedText: storageLoadFailedText, storageSaveResultText: storageSaveResultText, storageWarnings: function () { return storageLoadErrors; } };'
+        '"use strict";' + pm[1] + '\nreturn { loadStore: loadStore, saveStore: saveStore, store: store, storageLoadResultText: storageLoadResultText, storageLoadFailedText: storageLoadFailedText, storageSaveResultText: storageSaveResultText, storageWarnings: function () { return storageLoadErrors; }, rememberPadPreset: rememberPadPreset };'
       );
       return boot(localStorage, HC, { ja: {} }, function (key) { return key; }, 'ja');
     }

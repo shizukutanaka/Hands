@@ -19,7 +19,7 @@ Hands は、単一ファイルの Web UI（`index.html`）と、それを包む 
 - 初期プロファイルのルール: `starterProfile()` に **5件**。companion sample のルール: `companion/sample-profile.json` に **5件**。
 - companion 機能表: companion セクションの番号付き行を **13件** と数える。
 - companion 出荷ソース: `companion/src/*.cs` **9ファイル**。companion テスト用 project は **2件**（`logic` / `shipcheck`）。
-- コアテスト実行結果: 2026-12-15 に `node tests/run-tests.js` を実行し **404 passed / 0 failed** を確認。
+- コアテスト実行結果: 2026-12-15 に `node tests/run-tests.js` を実行し **438 passed / 0 failed** を確認。
 
 ## 画面・パネル一覧（画面1件 / パネル4件）
 
@@ -193,7 +193,7 @@ export が作る通常形は次の envelope です。`version` は現行 **1** �
 - rule の `id` は省略・非文字列・空文字列なら採番されます。`enabled` は省略時（null も省略扱い）true ですが、boolean でない値（文字列 `"false"` や `0`）が指定された場合は黙って true に化けさせず、そのルールを理由付きで落とします（JS / companion 共通）。`name` は省略または非文字列なら空文字列です。profile の `id` も省略・非文字列・空文字列なら採番、`name` は省略・非文字列・空文字列時 `Profile` になります。
 - rule id の重複: `HC.normalizeProfile` と companion `ProfileIO.NormalizeProfile` は、ルールを落とさず、最初の出現の id を保ち、後続の重複だけ衝突しない新 id へ付け替えます。companion `Engine` も同じ invariant を持ち、重複 id による状態共有を防ぎます。JavaScript 側の新 id は `rule-<counter>-<random>` 形、companion 側は `rule-auto-N` 形で、両者が保証するのは一意性であり同一文字列ではありません。JavaScript `HC.createEngine` 自体は raw rule 列の id を再採番しないため、正規化を通さず重複 id を直接渡す内部利用では状態共有が起こります。製品の通常経路では、localStorage 読込・JSON import・共有リンク import・companion 起動が profile 正規化を通り、UI からのルール保存も個々の rule 正規化を通ります。
 - profile id の重複: Web UI の `loadStore` は、object として読める保存済みプロファイルを残し、欠落・重複した id を `profile-<timestamp>-<random>` 形に修理します（配列やプリミティブなど profile object にならない保存値は除外されます）。import / share link から取り込むプロファイルには、元の id ではなく現在の store 内で一意な新 id を付けます。
-- localStorage のキーは `hands.studio.v1` で、保存形は `{v:1, lang, profiles, activeId, padPresets}` です。
+- localStorage のキーは `hands.studio.v1` で、保存形は `{v:1, lang, profiles, activeId, padPresets}` です。保存データの総量にも上限があります（`HC.MAX_PAD_PRESET_ENTRIES` / `HC.STORAGE_MAX_TEXT_LENGTH`）。pad preset は128件までで、超過分は index 範囲付きの警告で落として修理保存します。UI 上の preset 変更でも129件目の新規 device entry は保存せず、更新だけは既存 entry に許します。localStorage JSON 全体は1,000,000文字までで、超過している保存値は parse 前に measured length 付きの load failure として拒否し、fallback state で上書きしません。session 内の変更を serialize した結果が同じ上限を超える場合も書き込まず、何が保存されなかったか分かる save failure を表示します。
 - 共有リンクは `#s=` に export envelope JSON を UTF-8 エンコードし base64url 化したものを載せます。`s=...` 本体の上限は8000文字で、超過時は link 化を拒否します。
 
 ### ボタン id とキー token
@@ -229,7 +229,7 @@ companion はプロファイル編集 UI を持たず、studio が export した
 
 | 対象 | 場所 | 実行方法 | カバー範囲 |
 |---|---|---|---|
-| Web core tests | `tests/run-tests.js` | `node tests/run-tests.js`（npm script では `npm test`） | `index.html` の `HANDS CORE` を抽出し、5 trigger、action normalization、share link、target、rule id uniqueness、localStorage 復元警告、エンジン境界条件を実行。現行計測では404 passed / 0 failed。 |
+| Web core tests | `tests/run-tests.js` | `node tests/run-tests.js`（npm script では `npm test`） | `index.html` の `HANDS CORE` を抽出し、5 trigger、action normalization、share link、target、rule id uniqueness、localStorage 復元警告、エンジン境界条件を実行。現行計測では438 passed / 0 failed。 |
 | Web UI test | `tests/ui-main.js` | `xvfb-run -a <electron-binary> tests/ui-main.js --no-sandbox`（Linux の例。Electron binary が必要） | 実際の `index.html` を Electron で開き、starter profile、キーボードテスト入力、editor、capture、永続化、export/share link、言語切替、fake WebXR、localStorage 復元警告、重複 profile id 修理を確認。`docs/screenshot-main.png` も更新する。 |
 | locale freshness | `tools/build-locales.js` | `node tools/build-locales.js --check` | `locales/manifest.json` の8言語がそろい、各108キー・placeholder・`index.html` 埋め込み bundle が最新か確認。更新時は `--check` なしで実行。 |
 | companion parity vectors | `companion/tools/gen-vectors.js`; `companion/tests/vectors.json` | `node companion/tools/gen-vectors.js` | `HANDS CORE` に scripted scenario を通し、32 scenario の期待発火列を生成する。通常は生成済み JSON をテストが読む。 |

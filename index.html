@@ -517,6 +517,17 @@
      before FileReader allocates anything. Smaller files are read and
      judged by importProfile as before. */
   HC.IMPORT_MAX_FILE_BYTES = HC.IMPORT_MAX_TEXT_LENGTH * 3;
+  /* localStorage total bounds. padPresets holds one entry per physical
+     controller id; browsers expose a handful of controllers at once and
+     the companion's XInput side has four slots, so 128 remembered devices
+     is already more than 30x that working set while keeping normalization
+     bounded. The whole stored value is JSON text fed to JSON.parse, the
+     same resource hazard as an imported profile, so it uses the same
+     1,000,000-character parser-input bound. That is far above ordinary
+     hand-written stores but small enough to refuse pathological padding
+     before parse allocates for it. */
+  HC.MAX_PAD_PRESET_ENTRIES = 128;
+  HC.STORAGE_MAX_TEXT_LENGTH = HC.IMPORT_MAX_TEXT_LENGTH;
 
   HC.normalizeProfile = function (raw) {
     var errors = [];
@@ -1914,23 +1925,29 @@
     }
     if (!plain) return { presets: presets, changed: true, errors: errors };
     var changed = false;
-    Object.keys(raw).forEach(function (key, index) {
+    var keys = Object.keys(raw);
+    if (keys.length > HC.MAX_PAD_PRESET_ENTRIES) {
+      changed = true;
+      errors.push('padPresets: too many entries (' + keys.length + ' > ' + HC.MAX_PAD_PRESET_ENTRIES + '); entries at indexes ' + HC.MAX_PAD_PRESET_ENTRIES + '..' + (keys.length - 1) + ' were dropped');
+    }
+    for (var index = 0; index < keys.length && index < HC.MAX_PAD_PRESET_ENTRIES; index++) {
+      var key = keys[index];
       var value = raw[key];
       if (key.length > HC.MAX_ID_LENGTH) {
         changed = true;
         errors.push('padPresets[' + index + ']: device id is too long (' + key.length + ' characters > ' + HC.MAX_ID_LENGTH + ' characters)');
-        return;
+        continue;
       }
       if (typeof value === 'string' && value.length) {
         if (value.length > HC.MAX_ID_LENGTH) {
           changed = true;
           errors.push('padPresets[' + index + ']: preset id is too long (' + value.length + ' characters > ' + HC.MAX_ID_LENGTH + ' characters)');
-          return;
+          continue;
         }
         if (key === '__proto__') Object.defineProperty(presets, key, { value: value, enumerable: true, configurable: true, writable: true });
         else presets[key] = value;
       } else changed = true;
-    });
+    }
     return { presets: presets, changed: changed, errors: errors };
   }
 
@@ -1947,6 +1964,17 @@
     };
   }
 
+  function rememberPadPreset(deviceId, presetId) {
+    var hasEntry = Object.prototype.hasOwnProperty.call(store.padPresets, deviceId);
+    var count = Object.keys(store.padPresets).length;
+    if (!hasEntry && count >= HC.MAX_PAD_PRESET_ENTRIES) {
+      return 'padPresets: too many entries (' + (count + 1) + ' > ' + HC.MAX_PAD_PRESET_ENTRIES + '); the preset selection for this device was not saved';
+    }
+    if (deviceId === '__proto__') Object.defineProperty(store.padPresets, deviceId, { value: presetId, enumerable: true, configurable: true, writable: true });
+    else store.padPresets[deviceId] = presetId;
+    return '';
+  }
+
   function saveStore() {
     if (storageLoadError) {
       // The stored data could not be read at load time. Never overwrite it
@@ -1956,7 +1984,12 @@
       return;
     }
     try {
-      localStorage.setItem(LS_KEY, JSON.stringify({ v: 1, lang: lang, profiles: store.profiles, activeId: store.activeId, padPresets: store.padPresets }));
+      var text = JSON.stringify({ v: 1, lang: lang, profiles: store.profiles, activeId: store.activeId, padPresets: store.padPresets });
+      if (text.length > HC.STORAGE_MAX_TEXT_LENGTH) {
+        storageSaveError = 'stored data is too large (' + text.length + ' characters > ' + HC.STORAGE_MAX_TEXT_LENGTH + ' characters); changes were not saved';
+        return;
+      }
+      localStorage.setItem(LS_KEY, text);
       storageSaveError = '';
     } catch (e) {
       storageSaveError = (e && e.message) || 'storage unavailable';
@@ -1967,7 +2000,10 @@
     storageLoadErrors = [];
     storageLoadError = '';
     try { raw = localStorage.getItem(LS_KEY); } catch (e) { storageLoadError = (e && e.message) || 'storage unavailable'; }
-    if (raw) {
+    if (raw && raw.length > HC.STORAGE_MAX_TEXT_LENGTH) {
+      storageLoadError = 'stored data is too large (' + raw.length + ' characters > ' + HC.STORAGE_MAX_TEXT_LENGTH + ' characters)';
+    }
+    if (raw && !storageLoadError) {
       try {
         var data = JSON.parse(raw);
         if (!data || typeof data !== 'object' || Array.isArray(data)) {
@@ -2346,8 +2382,10 @@
       });
       sel.addEventListener('change', function () {
         pad.presetId = sel.value;
-        store.padPresets[pad.id] = sel.value;
-        saveStore(); renderPads(); renderRules(); renderPicker();
+        var presetError = rememberPadPreset(pad.id, sel.value);
+        if (presetError) storageSaveError = presetError;
+        else saveStore();
+        renderPads(); renderRules(); renderPicker();
       });
       head.appendChild(name); head.appendChild(meta); head.appendChild(sel);
       div.appendChild(head);
