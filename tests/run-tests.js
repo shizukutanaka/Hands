@@ -564,20 +564,28 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
       ['an array', ['standard']],
       ['a number', 7],
       ['a boolean', true],
-      ['null', null]
+      ['null', null],
+      ['a missing key', undefined]
     ].forEach(function (c) {
       const h = loadWith(c[1], c[0]);
       eq(h.api.store.padPresets, {}, 'padPresets: ' + c[0] + ' normalizes to an empty object');
+      eq(h.api.storageWarnings(), ['padPresets: must be an object; the stored preset selections were reset'],
+        'padPresets: ' + c[0] + ' is reported instead of silently reset');
       eq(JSON.parse(h.writes[0] || '{}').padPresets, {}, 'padPresets: ' + c[0] + ' repair is saved');
     });
 
     const mixed = loadWith({ pad1: 'standard', bad: 3, empty: '', future: 'future-preset' }, 'mixed entries');
     eq(mixed.api.store.padPresets, { pad1: 'standard', future: 'future-preset' }, 'padPresets: mixed entries keep only non-empty strings');
+    eq(mixed.api.storageWarnings(), [
+      'padPresets[1]: preset id must be a non-empty string; the entry was dropped',
+      'padPresets[2]: preset id must be a non-empty string; the entry was dropped'
+    ], 'padPresets: invalid mixed entries are reported by index');
     eq(JSON.parse(mixed.writes[0] || '{}').padPresets, { pad1: 'standard', future: 'future-preset' }, 'padPresets: mixed-entry repair is saved');
 
     const validValue = { pad1: 'standard', future: 'future-preset' };
     const valid = loadWith(validValue, 'valid entries');
     eq(valid.api.store.padPresets, validValue, 'padPresets: valid entries are preserved');
+    eq(valid.api.storageWarnings(), [], 'padPresets: valid entries produce no warning');
     eq(valid.writes.length, 0, 'padPresets: valid entries do not trigger a repair save');
 
     const id128 = 'i'.repeat(128);
@@ -665,6 +673,19 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
       'padPresets write bounds: updating an existing entry is still allowed at the cap');
     eq(runtimePads.api.store.padPresets['pad-0'], 'generic',
       'padPresets write bounds: the existing entry update is applied');
+
+    const runtimeLength = persistenceHarness(null);
+    eq(runtimeLength.api.rememberPadPreset(id128, 'standard'), '',
+      'padPresets write bounds: a 128-character device id is accepted');
+    eq(runtimeLength.api.store.padPresets[id128], 'standard',
+      'padPresets write bounds: a cap-length device id is stored');
+    const lengthRefusal = runtimeLength.api.rememberPadPreset(id129, 'standard');
+    ok(lengthRefusal.indexOf('padPresets: device id is too long (129 characters > 128 characters)') === 0,
+      'padPresets write bounds: a 129-character device id is refused with length and cap');
+    ok(lengthRefusal.indexOf('not saved') >= 0,
+      'padPresets write bounds: an overlong device id refusal says the selection was not saved');
+    eq(runtimeLength.api.store.padPresets[id129], undefined,
+      'padPresets write bounds: an overlong device id is not stored');
 
     function paddedStore(paddingLength) {
       const profile = HC.normalizeProfile({ id: 'p-total', name: 'Total', rules: [rule('press', ['A'])] }).profile;

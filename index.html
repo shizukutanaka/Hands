@@ -1917,13 +1917,12 @@
 
   function normalizePadPresets(raw) {
     var presets = {}, errors = [];
-    if (raw === undefined) return { presets: presets, changed: false, errors: errors };
     var plain = !!raw && typeof raw === 'object' && !Array.isArray(raw);
     if (plain) {
       var proto = Object.getPrototypeOf(raw);
       plain = proto === Object.prototype || proto === null;
     }
-    if (!plain) return { presets: presets, changed: true, errors: errors };
+    if (!plain) return { presets: presets, changed: true, errors: ['padPresets: must be an object; the stored preset selections were reset'] };
     var changed = false;
     var keys = Object.keys(raw);
     if (keys.length > HC.MAX_PAD_PRESET_ENTRIES) {
@@ -1946,7 +1945,10 @@
         }
         if (key === '__proto__') Object.defineProperty(presets, key, { value: value, enumerable: true, configurable: true, writable: true });
         else presets[key] = value;
-      } else changed = true;
+      } else {
+        changed = true;
+        errors.push('padPresets[' + index + ']: preset id must be a non-empty string; the entry was dropped');
+      }
     }
     return { presets: presets, changed: changed, errors: errors };
   }
@@ -1965,6 +1967,9 @@
   }
 
   function rememberPadPreset(deviceId, presetId) {
+    if (deviceId.length > HC.MAX_ID_LENGTH) {
+      return 'padPresets: device id is too long (' + deviceId.length + ' characters > ' + HC.MAX_ID_LENGTH + ' characters); the preset selection for this device was not saved';
+    }
     var hasEntry = Object.prototype.hasOwnProperty.call(store.padPresets, deviceId);
     var count = Object.keys(store.padPresets).length;
     if (!hasEntry && count >= HC.MAX_PAD_PRESET_ENTRIES) {
