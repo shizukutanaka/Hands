@@ -113,7 +113,35 @@ namespace HandsCompanion
 
         private static bool IsUsableId(object v) { return IsStr(v) && ((string)v).Length <= MaxIdLength; }
 
-        private static string CapName(string v) { return v.Length > MaxNameLength ? v.Substring(0, MaxNameLength) : v; }
+        private static string StripLoneSurrogates(string v)
+        {
+            System.Text.StringBuilder outChars = null;
+            int start = 0;
+            for (int i = 0; i < v.Length; i++)
+            {
+                char c = v[i];
+                if (char.IsHighSurrogate(c))
+                {
+                    if (i + 1 < v.Length && char.IsLowSurrogate(v[i + 1])) { i++; continue; }
+                }
+                else if (!char.IsLowSurrogate(c)) continue;
+                if (outChars == null) outChars = new System.Text.StringBuilder(v.Length);
+                outChars.Append(v, start, i - start);
+                start = i + 1;
+            }
+            if (start == 0) return v;
+            outChars.Append(v, start, v.Length - start);
+            return outChars.ToString();
+        }
+
+        private static string CapName(string v)
+        {
+            v = StripLoneSurrogates(v);
+            if (v.Length <= MaxNameLength) return v;
+            v = v.Substring(0, MaxNameLength);
+            if (char.IsHighSurrogate(v[v.Length - 1])) v = v.Substring(0, v.Length - 1);
+            return v;
+        }
 
         private static Dictionary<string, object> AsDict(object v)
         {

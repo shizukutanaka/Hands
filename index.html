@@ -343,7 +343,30 @@
   function genId(prefix) { idCounter += 1; return prefix + '-' + idCounter.toString(36) + '-' + Math.floor(Math.random() * 1e9).toString(36); }
   function isStr(v) { return typeof v === 'string' && v.length > 0; }
   function isUsableId(v) { return isStr(v) && v.length <= HC.MAX_ID_LENGTH; }
-  function capName(v) { return v.length > HC.MAX_NAME_LENGTH ? v.slice(0, HC.MAX_NAME_LENGTH) : v; }
+  function dropLoneSurrogates(v) {
+    var out = '', start = 0;
+    for (var i = 0; i < v.length; i++) {
+      var c = v.charCodeAt(i);
+      if (c >= 0xD800 && c <= 0xDBFF) {
+        if (i + 1 < v.length) {
+          var next = v.charCodeAt(i + 1);
+          if (next >= 0xDC00 && next <= 0xDFFF) { i++; continue; }
+        }
+      } else if (c < 0xDC00 || c > 0xDFFF) continue;
+      out += v.slice(start, i);
+      start = i + 1;
+    }
+    return start === 0 ? v : out + v.slice(start);
+  }
+  function capName(v) {
+    v = dropLoneSurrogates(v);
+    if (v.length > HC.MAX_NAME_LENGTH) {
+      v = v.slice(0, HC.MAX_NAME_LENGTH);
+      var last = v.charCodeAt(v.length - 1);
+      if (last >= 0xD800 && last <= 0xDBFF) v = v.slice(0, -1);
+    }
+    return v;
+  }
 
   /* Clean a list of button/key tokens. Returns null on any invalid entry.
      dedupe=true collapses repeats (sets); sequence triggers keep order+repeats. */

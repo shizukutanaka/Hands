@@ -254,6 +254,36 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
   eq(normalNames.profile.name, 'Normal', 'field caps: ordinary profile name is unchanged');
   eq(normalNames.profile.rules[0].name, 'press', 'field caps: ordinary rule name is unchanged');
 
+  const boundaryName = 'a'.repeat(255) + '\uD83D\uDE00' + 'xxxx';
+  const boundaryRule = rule('press', ['A']);
+  boundaryRule.name = boundaryName;
+  const boundaryNames = HC.normalizeProfile({ name: boundaryName, rules: [boundaryRule] });
+  const boundaryExpected = 'a'.repeat(255);
+  eq(boundaryNames.profile.name, boundaryExpected, 'field caps: profile name drops surrogate half at the 256 boundary');
+  eq(boundaryNames.profile.rules[0].name, boundaryExpected, 'field caps: rule name drops surrogate half at the 256 boundary');
+  ok(boundaryNames.profile.name.isWellFormed() && boundaryNames.profile.rules[0].name.isWellFormed(),
+    'field caps: boundary-truncated names are well-formed');
+
+  const loneHighName = 'ab\uD800cd';
+  const loneLowName = 'ab\uDC00cd';
+  const loneRule = rule('press', ['A']);
+  loneRule.name = loneLowName;
+  const loneNames = HC.normalizeProfile({ name: loneHighName, rules: [loneRule] });
+  eq(loneNames.profile.name, 'abcd', 'field caps: profile name drops a lone high surrogate');
+  eq(loneNames.profile.rules[0].name, 'abcd', 'field caps: rule name drops a lone low surrogate');
+  ok(loneNames.profile.name.isWellFormed() && loneNames.profile.rules[0].name.isWellFormed(),
+    'field caps: names with lone surrogates removed are well-formed');
+
+  const emojiName = 'Emoji \uD83D\uDE00';
+  const pairRule = rule('press', ['A']);
+  pairRule.name = emojiName;
+  const pairNames = HC.normalizeProfile({ name: emojiName, rules: [pairRule] });
+  eq(pairNames.profile.name, emojiName, 'field caps: ordinary emoji pair in profile name is unchanged');
+  eq(pairNames.profile.rules[0].name, emojiName, 'field caps: ordinary emoji pair in rule name is unchanged');
+  const fullPairName = 'a'.repeat(254) + '\uD83D\uDE00';
+  eq(HC.normalizeProfile({ name: fullPairName, rules: [] }).profile.name, fullPairName,
+    'field caps: complete pair ending exactly at 256 units is unchanged');
+
   const token64 = 't'.repeat(64);
   const token65 = 't'.repeat(65);
   const tokenOk = HC.normalizeRule({
