@@ -44,6 +44,20 @@ internal static class Tests
         return new List<object>(items);
     }
 
+    private static bool IsWellFormed(string value)
+    {
+        for (int i = 0; i < value.Length; i++)
+        {
+            if (char.IsHighSurrogate(value[i]))
+            {
+                if (i + 1 < value.Length && char.IsLowSurrogate(value[i + 1])) { i++; continue; }
+                return false;
+            }
+            if (char.IsLowSurrogate(value[i])) return false;
+        }
+        return true;
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length < 2)
@@ -236,6 +250,39 @@ internal static class Tests
         Ok(normalNames.Profile != null && normalNames.Profile.Rules.Count == 1
             && normalNames.Profile.Rules[0].Name == "press",
             "field caps: ordinary rule name is unchanged");
+
+        string emojiPair = char.ConvertFromUtf32(0x1F600);
+        string boundaryName = new string('a', 255) + emojiPair + "xxxx";
+        var boundaryRule = RawRule("press", List("A"), null, null);
+        boundaryRule["name"] = boundaryName;
+        var boundaryNames = ProfileIO.NormalizeProfile(Dict("name", boundaryName, "rules", List(boundaryRule)));
+        string boundaryExpected = new string('a', 255);
+        EqStr(boundaryNames.Profile.Name, boundaryExpected,
+            "field caps: profile name drops surrogate half at the 256 boundary");
+        EqStr(boundaryNames.Profile.Rules[0].Name, boundaryExpected,
+            "field caps: rule name drops surrogate half at the 256 boundary");
+        Ok(IsWellFormed(boundaryNames.Profile.Name) && IsWellFormed(boundaryNames.Profile.Rules[0].Name),
+            "field caps: boundary-truncated names are well-formed");
+
+        string loneHighName = "ab" + (char)0xD800 + "cd";
+        string loneLowName = "ab" + (char)0xDC00 + "cd";
+        var loneRule = RawRule("press", List("A"), null, null);
+        loneRule["name"] = loneLowName;
+        var loneNames = ProfileIO.NormalizeProfile(Dict("name", loneHighName, "rules", List(loneRule)));
+        EqStr(loneNames.Profile.Name, "abcd", "field caps: profile name drops a lone high surrogate");
+        EqStr(loneNames.Profile.Rules[0].Name, "abcd", "field caps: rule name drops a lone low surrogate");
+        Ok(IsWellFormed(loneNames.Profile.Name) && IsWellFormed(loneNames.Profile.Rules[0].Name),
+            "field caps: names with lone surrogates removed are well-formed");
+
+        string emojiName = "Emoji " + emojiPair;
+        var pairRule = RawRule("press", List("A"), null, null);
+        pairRule["name"] = emojiName;
+        var pairNames = ProfileIO.NormalizeProfile(Dict("name", emojiName, "rules", List(pairRule)));
+        EqStr(pairNames.Profile.Name, emojiName, "field caps: ordinary emoji pair in profile name is unchanged");
+        EqStr(pairNames.Profile.Rules[0].Name, emojiName, "field caps: ordinary emoji pair in rule name is unchanged");
+        string fullPairName = new string('a', 254) + emojiPair;
+        EqStr(ProfileIO.NormalizeProfile(Dict("name", fullPairName, "rules", List())).Profile.Name, fullPairName,
+            "field caps: complete pair ending exactly at 256 units is unchanged");
 
         string token64 = new string('t', 64);
         string token65 = new string('t', 65);
