@@ -373,7 +373,13 @@
   function cleanTokens(list, dedupe, maxLen) {
     if (!Array.isArray(list) || list.length === 0) return null;
     if (list.length > maxLen) return null;
-    var out = [], seen = {};
+    /* The dedupe set must be prototype-free: with a plain object, tokens
+       that collide with inherited member names ("constructor", "toString",
+       "__proto__", ...) read back as already-seen on their first
+       occurrence and are silently dropped from the list — a key the file
+       carries vanishes without an error, and the normalized result
+       diverges from the companion's, whose dedupe uses a real set. */
+    var out = [], seen = Object.create(null);
     for (var i = 0; i < list.length; i++) {
       var v = list[i];
       if (!isStr(v) || v.length > HC.MAX_TOKEN_LENGTH) return null;

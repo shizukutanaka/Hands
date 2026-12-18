@@ -164,6 +164,25 @@ internal static class Tests
         EqStr(string.Join(",", cd.Trigger.Buttons.ToArray()), "A,B", "norm: chord buttons deduped");
         var sq = ProfileIO.NormalizeRule(RawRule("sequence", List("A", "A", "B"), null, null), new List<string>());
         EqStr(string.Join(",", sq.Trigger.Buttons.ToArray()), "A,A,B", "norm: sequence keeps repeated buttons");
+        /* Parity pin for the studio-side fix in index.html cleanTokens:
+           prototype-chain member names are ordinary tokens for the file
+           format. The companion's HashSet dedupe always kept them; the
+           studio's plain-object lookup dropped them as false duplicates.
+           Both sides must keep first occurrences and still drop true
+           duplicates, so a profile means the same thing on either side. */
+        var pcKeys = ProfileIO.NormalizeRule(RawRule("press", List("A"), null,
+            Dict("kind", "keys", "keys", List("Ctrl", "constructor"))), new List<string>());
+        Ok(pcKeys != null && pcKeys.Action.Keys.Count == 2 && pcKeys.Action.Keys[1] == "constructor",
+            "norm: prototype-chain key token is kept, not dropped as a false duplicate");
+        var pcChord = ProfileIO.NormalizeRule(RawRule("chord", List("constructor", "g0b0"), null, null), new List<string>());
+        Ok(pcChord != null && pcChord.Trigger.Buttons.Count == 2 && pcChord.Trigger.Buttons[0] == "constructor",
+            "norm: prototype-chain button token is kept");
+        var pcProto = ProfileIO.NormalizeRule(RawRule("chord", List("__proto__", "g0b0"), null, null), new List<string>());
+        Ok(pcProto != null && pcProto.Trigger.Buttons.Count == 2 && pcProto.Trigger.Buttons[0] == "__proto__",
+            "norm: __proto__ token is kept");
+        var pcDup = ProfileIO.NormalizeRule(RawRule("chord", List("constructor", "constructor", "g0b0"), null, null), new List<string>());
+        EqStr(string.Join(",", pcDup.Trigger.Buttons.ToArray()), "constructor,g0b0",
+            "norm: true duplicates of prototype-chain tokens are still deduped");
         var mc = ProfileIO.NormalizeRule(RawRule("press", List("A"), null,
             Dict("kind", "macro", "steps", List(Dict("keys", List("Ctrl", "S"))))), new List<string>());
         Ok(mc != null && mc.Action.Steps[0].DelayMs == 50, "norm: macro step delay default applied");

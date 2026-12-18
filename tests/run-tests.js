@@ -214,6 +214,21 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
   eq(cd.trigger.buttons, ['A', 'B'], 'norm: chord buttons deduped');
   const sq = HC.normalizeRule({ trigger: { kind: 'sequence', buttons: ['A', 'A', 'B'] }, action: KEYS }, []);
   eq(sq.trigger.buttons, ['A', 'A', 'B'], 'norm: sequence keeps repeated buttons');
+  /* Prototype-chain names are ordinary tokens as far as the file format
+     is concerned: the dedupe lookup must not treat them as already-seen.
+     With a plain object as the set, "constructor"/"toString" & co. are
+     inherited members, so the first occurrence is skipped as a false
+     duplicate and the token vanishes from the profile without a word —
+     and the companion, whose dedupe uses a real set, keeps it, so the
+     same file means different things on the two sides. */
+  const pcKeys = HC.normalizeRule({ trigger: { kind: 'press', buttons: ['A'] }, action: { kind: 'keys', keys: ['Ctrl', 'constructor'] } }, []);
+  eq(pcKeys.action.keys, ['Ctrl', 'constructor'], 'norm: prototype-chain key token is kept, not dropped as a false duplicate');
+  const pcChord = HC.normalizeRule({ trigger: { kind: 'chord', buttons: ['constructor', 'g0b0'] }, action: KEYS }, []);
+  eq(pcChord.trigger.buttons, ['constructor', 'g0b0'], 'norm: prototype-chain button token is kept');
+  const pcProto = HC.normalizeRule({ trigger: { kind: 'chord', buttons: ['__proto__', 'g0b0'] }, action: KEYS }, []);
+  eq(pcProto.trigger.buttons, ['__proto__', 'g0b0'], 'norm: __proto__ token is kept');
+  const pcDup = HC.normalizeRule({ trigger: { kind: 'chord', buttons: ['constructor', 'constructor', 'g0b0'] }, action: KEYS }, []);
+  eq(pcDup.trigger.buttons, ['constructor', 'g0b0'], 'norm: true duplicates of prototype-chain tokens are still deduped');
   const mc = HC.normalizeRule({ trigger: { kind: 'press', buttons: ['A'] }, action: { kind: 'macro', steps: [{ keys: ['Ctrl', 'S'] }] } }, []);
   eq(mc.action.steps[0].delayMs, 50, 'norm: macro step delay default applied');
   const en = HC.normalizeRule({ trigger: { kind: 'press', buttons: ['A'] }, action: { kind: 'none' } }, []);
