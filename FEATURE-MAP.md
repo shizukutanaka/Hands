@@ -19,7 +19,7 @@ Hands は、単一ファイルの Web UI（`index.html`）と、それを包む 
 - 初期プロファイルのルール: `starterProfile()` に **5件**。companion sample のルール: `companion/sample-profile.json` に **5件**。
 - companion 機能表: companion セクションの番号付き行を **13件** と数える。
 - companion 出荷ソース: `companion/src/*.cs` **9ファイル**。companion テスト用 project は **2件**（`logic` / `shipcheck`）。
-- コアテスト実行結果: 2026-12-19 に `node tests/run-tests.js` を実行し **476 passed / 0 failed** を確認。
+- コアテスト実行結果: 2026-12-20 に `node tests/run-tests.js` を実行し **545 passed / 0 failed** を確認。
 
 ## 画面・パネル一覧（画面1件 / パネル4件）
 
@@ -229,7 +229,7 @@ companion はプロファイル編集 UI を持たず、studio が export した
 
 | 対象 | 場所 | 実行方法 | カバー範囲 |
 |---|---|---|---|
-| Web core tests | `tests/run-tests.js` | `node tests/run-tests.js`（npm script では `npm test`） | `index.html` の `HANDS CORE` を抽出し、5 trigger、action normalization、share link、target、rule id uniqueness、localStorage 復元警告、エンジン境界条件を実行。現行計測では476 passed / 0 failed。 |
+| Web core tests | `tests/run-tests.js` | `node tests/run-tests.js`（npm script では `npm test`） | `index.html` の `HANDS CORE` を抽出し、5 trigger、action normalization、share link、target、rule id uniqueness、localStorage 復元警告、エンジン境界条件を実行。現行計測では545 passed / 0 failed。 |
 | Web UI test | `tests/ui-main.js` | `xvfb-run -a <electron-binary> tests/ui-main.js --no-sandbox`（Linux の例。Electron binary が必要） | 実際の `index.html` を Electron で開き、starter profile、キーボードテスト入力、editor、capture、永続化、export/share link、言語切替、fake WebXR、localStorage 復元警告、重複 profile id 修理を確認。`docs/screenshot-main.png` も更新する。 |
 | locale freshness | `tools/build-locales.js` | `node tools/build-locales.js --check` | `locales/manifest.json` の8言語がそろい、各108キー・placeholder・`index.html` 埋め込み bundle が最新か確認。更新時は `--check` なしで実行。 |
 | companion parity vectors | `companion/tools/gen-vectors.js`; `companion/tests/vectors.json` | `node companion/tools/gen-vectors.js` | `HANDS CORE` に scripted scenario を通し、32 scenario の期待発火列を生成する。通常は生成済み JSON をテストが読む。 |

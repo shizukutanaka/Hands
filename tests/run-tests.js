@@ -661,6 +661,24 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
   ok(longLink.errors.length > 0, 'share: overlong link produces a reason');
 }
 
+const buttonIdentitySection = html.match(/\/\* ---------------- button identity & names ---------------- \*\/([\s\S]*?)\n  \/\* ---------------- input pipeline ---------------- \*\//);
+
+/* ---- runtime label lookup keys that collide with Object.prototype ---- */
+{
+  ok(!!buttonIdentitySection, 'runtime labels: button identity section extracted from index.html');
+  if (buttonIdentitySection) {
+    const boot = new Function('HC', 't', 'KB',
+      '"use strict";' + buttonIdentitySection[1] + '\nreturn { keyLabel: keyLabel };'
+    );
+    const api = boot(HC, function (key) { return key; }, []);
+    eq(api.keyLabel('constructor'), 'constructor', 'runtime labels: constructor key token is not mistaken for an inherited label');
+    eq(api.keyLabel('toString'), 'toString', 'runtime labels: toString key token is not mistaken for an inherited label');
+    eq(api.keyLabel('__proto__'), '__proto__', 'runtime labels: __proto__ key token is not mistaken for an inherited label');
+    eq(api.keyLabel('ArrowUp'), '↑', 'runtime labels: a real label still wins');
+    eq(api.keyLabel('X'), 'X', 'runtime labels: an ordinary token still falls through unchanged');
+  }
+}
+
 /* ---- padPresets storage normalization ---- */
 {
   const pm = html.match(/\/\* ---------------- state & persistence ---------------- \*\/([\s\S]*?)\n  \/\* Opened via a share link/);
@@ -715,6 +733,65 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
     eq(valid.api.store.padPresets, validValue, 'padPresets: valid entries are preserved');
     eq(valid.api.storageWarnings(), [], 'padPresets: valid entries produce no warning');
     eq(valid.writes.length, 0, 'padPresets: valid entries do not trigger a repair save');
+
+    const emptyPresets = loadWith({}, 'an empty object');
+    ok(emptyPresets.api.store.padPresets.constructor === undefined,
+      'padPresets proto-guard: constructor is absent instead of reading through the prototype chain');
+    ok(emptyPresets.api.store.padPresets.toString === undefined,
+      'padPresets proto-guard: toString is absent instead of reading through the prototype chain');
+    ok(emptyPresets.api.store.padPresets.__proto__ === undefined,
+      'padPresets proto-guard: __proto__ is absent instead of reading through the prototype chain');
+
+    const protoNamed = loadWith(JSON.parse('{"__proto__":"standard","constructor":"generic","toString":"quest3-r","pad1":"standard"}'),
+      'prototype-chain-named device ids');
+    eq(protoNamed.api.store.padPresets.__proto__, 'standard',
+      'padPresets proto-guard: a stored __proto__ device id keeps its preset');
+    eq(protoNamed.api.store.padPresets.constructor, 'generic',
+      'padPresets proto-guard: a stored constructor device id keeps its preset');
+    eq(protoNamed.api.store.padPresets.toString, 'quest3-r',
+      'padPresets proto-guard: a stored toString device id keeps its preset');
+    eq(protoNamed.api.store.padPresets.pad1, 'standard',
+      'padPresets proto-guard: an ordinary device id still keeps its preset');
+    eq(protoNamed.api.storageWarnings(), [], 'padPresets proto-guard: prototype-chain device ids produce no warning');
+    eq(protoNamed.writes.length, 0, 'padPresets proto-guard: prototype-chain device ids need no repair save');
+
+    ok(!!buttonIdentitySection, 'padPresets proto-guard: button identity section extracted for the registerPad path');
+    if (buttonIdentitySection) {
+      const boot = new Function('localStorage', 'HC', 'I18N', 't', 'lang',
+        '"use strict";' + pm[1] + '\n' + buttonIdentitySection[1] + '\nreturn { registerPad: registerPad, knownPads: knownPads, store: store };'
+      );
+      const runtime = boot({ getItem: function () { return null; }, setItem: function () {} }, HC, { ja: {} }, function (key) { return key; }, 'ja');
+      [
+        ['constructor', 0],
+        ['toString', 1],
+        ['__proto__', 2]
+      ].forEach(function (c) {
+        runtime.registerPad(c[1], c[0], 'standard');
+        eq(runtime.knownPads[c[1]].presetId, 'standard',
+          'padPresets proto-guard register: an unremembered ' + c[0] + ' device id falls through to the guessed preset');
+      });
+      runtime.registerPad(3, 'Xbox Wireless Controller', 'standard');
+      eq(runtime.knownPads[3].presetId, 'standard',
+        'padPresets proto-guard register: an ordinary unremembered device id still falls through to the guessed preset');
+      runtime.store.padPresets.constructor = 'generic';
+      runtime.registerPad(4, 'constructor', 'standard');
+      eq(runtime.knownPads[4].presetId, 'generic',
+        'padPresets proto-guard register: a remembered constructor device id still wins');
+    }
+
+    const runtimeProto = persistenceHarness(null);
+    eq(runtimeProto.api.rememberPadPreset('__proto__', 'standard'), '',
+      'padPresets proto-guard write: a __proto__ device id is accepted');
+    eq(runtimeProto.api.rememberPadPreset('constructor', 'generic'), '',
+      'padPresets proto-guard write: a constructor device id is accepted');
+    eq(runtimeProto.api.rememberPadPreset('toString', 'quest3-r'), '',
+      'padPresets proto-guard write: a toString device id is accepted');
+    eq(runtimeProto.api.store.padPresets.__proto__, 'standard',
+      'padPresets proto-guard write: the __proto__ selection is stored as a real entry');
+    eq(runtimeProto.api.store.padPresets.constructor, 'generic',
+      'padPresets proto-guard write: the constructor selection is stored as a real entry');
+    eq(runtimeProto.api.store.padPresets.toString, 'quest3-r',
+      'padPresets proto-guard write: the toString selection is stored as a real entry');
 
     const id128 = 'i'.repeat(128);
     const id129 = 'i'.repeat(129);

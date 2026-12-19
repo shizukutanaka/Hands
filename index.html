@@ -1912,7 +1912,7 @@
   var KB_BY_CODE = {};
   KB.forEach(function (k, i) { KB_BY_CODE[k.code] = 'k' + i; });
 
-  var store = { profiles: [], activeId: null, padPresets: {} };
+  var store = { profiles: [], activeId: null, padPresets: Object.create(null) };
   var storageLoadErrors = [];
   var storageLoadError = '';
   var storageSaveError = '';
@@ -1945,7 +1945,7 @@
   }
 
   function normalizePadPresets(raw) {
-    var presets = {}, errors = [];
+    var presets = Object.create(null), errors = [];
     var plain = !!raw && typeof raw === 'object' && !Array.isArray(raw);
     if (plain) {
       var proto = Object.getPrototypeOf(raw);
@@ -1972,8 +1972,7 @@
           errors.push('padPresets[' + index + ']: preset id is too long (' + value.length + ' characters > ' + HC.MAX_ID_LENGTH + ' characters)');
           continue;
         }
-        if (key === '__proto__') Object.defineProperty(presets, key, { value: value, enumerable: true, configurable: true, writable: true });
-        else presets[key] = value;
+        presets[key] = value;
       } else {
         changed = true;
         errors.push('padPresets[' + index + ']: preset id must be a non-empty string; the entry was dropped');
@@ -2004,8 +2003,7 @@
     if (!hasEntry && count >= HC.MAX_PAD_PRESET_ENTRIES) {
       return 'padPresets: too many entries (' + (count + 1) + ' > ' + HC.MAX_PAD_PRESET_ENTRIES + '); the preset selection for this device was not saved';
     }
-    if (deviceId === '__proto__') Object.defineProperty(store.padPresets, deviceId, { value: presetId, enumerable: true, configurable: true, writable: true });
-    else store.padPresets[deviceId] = presetId;
+    store.padPresets[deviceId] = presetId;
     return '';
   }
 
@@ -2195,7 +2193,12 @@
     KB.forEach(function (k, i) { ids.push('k' + i); });
     return ids;
   }
-  var TOKEN_LABELS = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Space: 'Space' };
+  var TOKEN_LABELS = Object.create(null);
+  TOKEN_LABELS.ArrowUp = '↑';
+  TOKEN_LABELS.ArrowDown = '↓';
+  TOKEN_LABELS.ArrowLeft = '←';
+  TOKEN_LABELS.ArrowRight = '→';
+  TOKEN_LABELS.Space = 'Space';
   function keyLabel(tok) { return TOKEN_LABELS[tok] || tok; }
   function actionText(action) {
     if (!action) return '';
