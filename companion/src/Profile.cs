@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 
 namespace HandsCompanion
 {
@@ -89,6 +90,14 @@ namespace HandsCompanion
         public static bool FileTooLarge(long fileBytes)
         {
             return fileBytes > ImportMaxFileBytes;
+        }
+
+        private static readonly Encoding StrictUtf8 = new UTF8Encoding(false, true);
+
+        public static string DecodeUtf8(byte[] bytes)
+        {
+            string text = StrictUtf8.GetString(bytes);
+            return text.Length > 0 && text[0] == '\uFEFF' ? text.Substring(1) : text;
         }
 
         private static readonly string[] TriggerKinds = { "press", "chord", "longpress", "double", "sequence" };

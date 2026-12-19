@@ -66,6 +66,7 @@ internal static class Tests
             return 1;
         }
         TestJson();
+        TestUtf8Decoding();
         TestNormalization();
         TestKeyMap();
         TestPlanner();
@@ -107,6 +108,14 @@ internal static class Tests
         }
         Ok(nestedDepth == 49 && nested.Count == 0, "json: depth-50 arrays still parse");
         Ok(ThrowsTooDeep(Nest("{\"a\":", "}", 101, "1")), "json: deeply nested objects rejected without crashing");
+        Ok(Throws("01"), "json: leading-zero number rejected");
+        Ok(Throws("00"), "json: double-zero number rejected");
+        Ok(Throws("-01"), "json: negative leading-zero number rejected");
+        Ok(Throws("1."), "json: fraction requires digits after the decimal point");
+        Ok(Throws(".5"), "json: fraction requires an integer part");
+        Ok(!Throws("0"), "json: zero accepted");
+        Ok(!Throws("0.5"), "json: ordinary fraction accepted");
+        Ok(!Throws("-0.5e2"), "json: signed fraction with exponent accepted");
     }
 
     private static bool Throws(string text)
@@ -128,6 +137,24 @@ internal static class Tests
         sb.Append(inner);
         for (int i = 0; i < depth; i++) sb.Append(close);
         return sb.ToString();
+    }
+
+    private static bool InvalidUtf8Rejected(byte[] bytes)
+    {
+        try { ProfileIO.DecodeUtf8(bytes); return false; }
+        catch (System.Text.DecoderFallbackException) { return true; }
+    }
+
+    private static void TestUtf8Decoding()
+    {
+        Ok(InvalidUtf8Rejected(new byte[] { 0x7b, 0x22, 0x6e, 0x22, 0x3a, 0x22, 0xff, 0x22, 0x7d }),
+            "utf-8: isolated 0xff byte rejected instead of becoming U+FFFD");
+        Ok(InvalidUtf8Rejected(new byte[] { 0x22, 0xed, 0xa0, 0x80, 0x22 }),
+            "utf-8: encoded lone surrogate rejected");
+        EqStr(ProfileIO.DecodeUtf8(new byte[] { 0xef, 0xbb, 0xbf, 0x7b, 0x7d }), "{}",
+            "utf-8: BOM is accepted and stripped");
+        EqStr(ProfileIO.DecodeUtf8(new byte[] { 0x7b, 0x7d }), "{}",
+            "utf-8: valid ASCII unchanged");
     }
 
     /* ---------------- normalization (mirrors the core tests) ---------------- */

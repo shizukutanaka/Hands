@@ -8,7 +8,7 @@ Hands は、単一ファイルの Web UI（`index.html`）と、それを包む 
 
 - 画面: ルーティングを持たない単一ページ画面を **1件** と数える。`index.html` 内の `<section class="panel">` は **4件**（`devicesPanel` / `outputPanel` / `rulesPanel` / 条件表示の `editor`）。
 - 静的 UI コントロール: `<script>` より前の HTML マークアップに書かれた `<button>` **15件**、`<select>` **4件**、`<input>` **9件**、合計 **28件**。ルールカード、デバイスプリセット選択、ボタン picker、マクロ手順など JavaScript がデータ件数に応じて生成する可変コントロールはこの数に入れていない。
-- 表示言語: `locales/manifest.json` の **8件**。各言語ファイルとも **108キー**（`node tools/build-locales.js --check` の実測出力と一致）。
+- 表示言語: `locales/manifest.json` の **8件**。各言語ファイルとも **112キー**（`node tools/build-locales.js --check` の実測出力と一致）。
 - デバイスプリセット: `HC.DEVICE_PRESETS` の **4件**（Quest 3 Touch 左右、standard、generic）。
 - トリガー種別: `HC.TRIGGER_KINDS` / companion `ProfileIO.TriggerKinds` に共通する **5件**。アクション種別: `HC.ACTION_KINDS` / companion `ProfileIO.ActionKinds` に共通する **3件**。
 - キーボードテストボタン: `KB` 配列の **8件**（A S D F J K L ;）。これはアプリ機能を呼ぶショートカットではなく、コントローラ代わりの仮想入力ボタンとして数える。
@@ -19,7 +19,7 @@ Hands は、単一ファイルの Web UI（`index.html`）と、それを包む 
 - 初期プロファイルのルール: `starterProfile()` に **5件**。companion sample のルール: `companion/sample-profile.json` に **5件**。
 - companion 機能表: companion セクションの番号付き行を **13件** と数える。
 - companion 出荷ソース: `companion/src/*.cs` **9ファイル**。companion テスト用 project は **2件**（`logic` / `shipcheck`）。
-- コアテスト実行結果: 2026-12-20 に `node tests/run-tests.js` を実行し **545 passed / 0 failed** を確認。
+- コアテスト実行結果: 2026-12-20 に `node tests/run-tests.js` を実行し **547 passed / 0 failed** を確認。
 
 ## 画面・パネル一覧（画面1件 / パネル4件）
 
@@ -46,7 +46,7 @@ Hands は、単一ファイルの Web UI（`index.html`）と、それを包む 
 | 機能 | 何をするものか | UIでの到達方法 | 対応する実装ファイル・識別子 |
 |---|---|---|---|
 | Gamepad API 監視 | `navigator.getGamepads()` を `requestAnimationFrame` でポーリングし、ボタン down/up を検出エンジンへ送る。ボタンの押下表示、アナログ value バー、軸値を更新する。 | ゲームパッドを接続してボタンを押す。 | `index.html` `poll`; `feedPad`; `updatePadVisual` |
-| 接続・切断表示 | `gamepadconnected` / `gamepaddisconnected` を受け、デバイス一覧と未接続ヒントを更新する。 | コントローラを接続・切断する。 | `index.html` `gamepadconnected`; `gamepaddisconnected`; `renderPads`; `noPadHint` |
+| 接続・切断表示 | `gamepadconnected` / `gamepaddisconnected` を受け、デバイス一覧と未接続ヒントを更新する。切断時に押したままのボタンは WebXR/companion と同じく synthetic up で解放し、longpress などが後から発火しないようにする。 | コントローラを接続・切断する。 | `index.html` `gamepadconnected`; `gamepaddisconnected`; `renderPads`; `noPadHint` |
 | ボタン名プリセット | Quest 3 Touch 右、Quest 3 Touch 左、Standard Gamepad、Generic の4種から表示名を選ぶ。mapping/id から初期推定し、手動変更は device id ごとに保存する。 | 各ゲームパッド見出し内のプリセット select。 | `index.html` `HC.DEVICE_PRESETS`; `HC.guessPresetId`; `store.padPresets` |
 | WebXR Touch 入力 | immersive-vr 対応時だけ入口を表示し、VR セッションの `inputSources` から左右 Touch を読む。内部 pad index は left=`8`、right=`9` に固定され、表示上は pad 9/10。発火時は VR 画面を緑に flash する。VR終了・入力 source 消失時は押下を解放する。 | `xrBox` の「VR に入って読む（WebXR）」ボタン。 | `index.html` `setupXR`; `startXR`; `xrFrame`; `XR_PADS` |
 | キーボードテスト入力 | A/S/D/F/J/K/L/; の8キーを `k0`–`k7` の仮想ボタンとして扱う。入力欄・select・textarea・contenteditable にフォーカスがある時は拾わず、keydown repeat も無視する。 | フォーカスが入力欄にない状態で対象キーを押す。 | `index.html` `KB`; `KB_BY_CODE`; `keydown` / `keyup` listeners |
@@ -69,9 +69,9 @@ Hands は、単一ファイルの Web UI（`index.html`）と、それを包む 
 | 複製 | active プロファイルをコピーし、プロファイル id と各ルール id を新規採番して active にする。 | 「複製」。 | `index.html` `dupProfileBtn` |
 | 削除 | 2段階確認（3秒で解除）の後に active プロファイルを消す。最後の1件は消せない。 | 「削除」を2回押す。 | `index.html` `delProfileBtn`; `armConfirm` |
 | JSON export | active プロファイルを正規化して `{app,version,profile}` envelope の JSON としてダウンロードする。ファイル名はプロファイル名を sanitize した `hands-profile-*.json`。正規化で profile が作れない場合は理由を表示してダウンロードしない。一部ルールや target が除外された場合は書き出しつつ理由を表示する（`HC.exportProfile` は `{json, errors}` を返す）。 | 「書き出し (JSON)」。 | `index.html` `exportBtn`; `HC.exportProfile` |
-| JSON import | ファイルを読み、Hands envelope または裸の profile object を検証する。テキスト長（1,000,000文字）とルール件数（1,000件）の全体上限があり、超過は理由を表示して拒否する。`profile` が作れる場合は新しいプロファイル id を付けて追加し active にする。`profile` が null の致命的な不正では理由を表示し、既存プロファイルを変えない。一部ルールや target だけ不正な場合の部分的な結果については「プロファイル JSON と id の扱い」を参照。 | 「読み込み」から `.json` を選ぶ。 | `index.html` `importBtn`; `importFile`; `HC.importProfile` |
+| JSON import | ファイルを読み、Hands envelope または裸の profile object を検証する。ファイルは strict UTF-8 として読み、不正バイト列は U+FFFD へ置き換えず理由を表示して拒否する。テキスト長（1,000,000文字）とルール件数（1,000件）の全体上限があり、超過は理由を表示して拒否する。`profile` が作れる場合は新しいプロファイル id を付けて追加し active にする。`profile` が null の致命的な不正では理由を表示し、既存プロファイルを変えない。一部ルールや target だけ不正な場合の部分的な結果については「プロファイル JSON と id の扱い」を参照。 | 「読み込み」から `.json` を選ぶ。 | `index.html` `importBtn`; `importFile`; `HC.importProfile` |
 | 共有リンク | export envelope を UTF-8 → base64url にして `#s=` fragment に載せ、URL を clipboard にコピーする。clipboard が使えなければ prompt で見せる。fragment 長の上限は8000文字。 | 「リンクで共有」。 | `index.html` `shareBtn`; `HC.encodeShareLink` |
-| 共有リンク import | `#s=` 付きで開くと payload を復号し、JSON import と同じ検証を経る。`profile` が作れる場合は新規プロファイルとして追加・active 化する。fragment は decode 前に address bar から外す。リンク自体が壊れて `profile` が null の場合は理由を表示し何も追加しない。部分的な不正時の扱いは JSON import と同じ。 | 共有された URL を開く。 | `index.html` `consumeShareLink`; `HC.decodeShareLink` |
+| 共有リンク import | `#s=` 付きで開くと payload を復号し、JSON import と同じ検証を経る。base64url として読めた後のバイト列が strict UTF-8 として不正（孤立サロゲート形など）でも置換文字へ化けさせず拒否する。`profile` が作れる場合は新規プロファイルとして追加・active 化する。fragment は decode 前に address bar から外す。リンク自体が壊れて `profile` が null の場合は理由を表示し何も追加しない。部分的な不正時の扱いは JSON import と同じ。 | 共有された URL を開く。 | `index.html` `consumeShareLink`; `HC.decodeShareLink` |
 | target filter 入力 | companion が送信先を絞るための `titleContains` / `processName` をプロファイルに保存する。両方空なら filter なし。不正値はエラー表示して保存しない。Web UI 自身はキーを送らないため、ここではデータ編集だけを行う。 | 「送信先の絞り込み（コンパニオン用）」の2欄。 | `index.html` `targetTitle`; `targetProcess`; `applyTargetFromInputs`; `HC.normalizeTarget` |
 | 永続化 | 言語、プロファイル列、active id、pad preset 選択を localStorage `hands.studio.v1` に保存する。storage が使えない場合は session 内だけの状態になる。 | 通常操作で自動保存。 | `index.html` `LS_KEY`; `saveStore`; `loadStore` |
 | 破損・重複データの修理 | 保存データはプロファイル単位で正規化して読む。プロファイル id の欠落・重複は全プロファイルを残したまま新 id で修理する。rule id の重複も正規化時に解消する。 | アプリ起動時。 | `index.html` `loadStore`; `uniquifyProfileIds`; `HC.normalizeProfile` |
@@ -86,7 +86,7 @@ Hands は、単一ファイルの Web UI（`index.html`）と、それを包む 
 | トリガー種別選択 | 5種（単押し/同時押し/長押し/二度押し/順番押し）を選ぶ。種別に必要な時間設定欄だけを表示する。 | 編集パネル「きっかけ」。 | `index.html` `edKind`; `updateKindVisibility` |
 | ボタン picker | 認識済みゲームパッドボタンとキーボードテストボタンから trigger ボタンを選ぶ。press/double は1件、chord/longpress は最大10件、sequence は順序を保って最大16件。 | 編集パネルのボタン picker。 | `index.html` `renderPicker`; `pickerPick`; `knownButtonIds` |
 | 実入力 learn | picker を使わず、実コントローラ/キーボードテスト入力からボタンを記録する。全ボタンが離されて700msで確定し、無入力15秒で中止する。chord は押された一意集合、sequence は押下順、press/double/longpress は最初のボタンを採用する。時間値は推定しない。learn 中はルールを発火させない。 | 編集パネル「実入力で覚える」。 | `index.html` `startLearn`; `learnFeed`; `finishLearn`; `dispatchButtonEvent` |
-| trigger 時間設定 | chord の同時押し幅、longpress の保持時間、double の間隔、sequence の1手ごとの制限時間を編集する。UI上の既定値は100/500/350/800ms。 | 種別に応じて表示される数値欄。 | `index.html` `edWindow`; `edHold`; `edInterval`; `edSeqWindow` |
+| trigger 時間設定 | chord の同時押し幅、longpress の保持時間、double の間隔、sequence の1手ごとの制限時間を編集する。UI上の既定値は100/500/350/800ms。小数を入れた場合は保存時に core normalization と同じ丸め（0.5 は +∞ 側）を受け、整数部だけを取り出す切り捨てはしない。 | 種別に応じて表示される数値欄。 | `index.html` `edWindow`; `edHold`; `edInterval`; `edSeqWindow` |
 | action 種別選択 | `keys`（キーを押す）、`macro`（キーの並び）、`none`（発火だけ記録）を選ぶ。 | 編集パネル「動作」。 | `index.html` `edActionKind`; `renderActionArea` |
 | 動作キー picker | よく使う20キーを chip として追加・削除する。`keys` action は最大8件。 | `actionKind=keys` 時の picker。 | `index.html` `COMMON_KEYS`; `renderActionArea` |
 | 物理キー capture | 修飾キーと本体キーを実キーボード入力から採取する。修飾キーだけ離した場合は修飾キーだけの組合せになる。Escape は capture 中止（Esc 自体を入れるには quick picker を使う）。結果は最大8件。 | 「キー入力で指定」またはマクロ手順の「キー指定」。 | `index.html` `startCapture`; `captureKeyDown`; `captureKeyUp`; `keyTokenFromEvent` |
@@ -176,7 +176,7 @@ export が作る通常形は次の envelope です。`version` は現行 **1** �
 | action kind | 必須データ | 制約 |
 |---|---|---|
 | `keys` | `keys` | 1–8個の非空文字列。重複は除去。 |
-| `macro` | `steps` | 1–64 step。各 step は `keys` 1–8個と `delayMs` 0–60000。`delayMs` 省略時は50。 |
+| `macro` | `steps` | 1–64 step。各 step は `keys` 1–8個と `delayMs` 0–60000。`delayMs` 省略時は50。時間値は trigger と同じく丸めて整数 ms にする。 |
 | `none` | なし | 発火だけを記録。 |
 
 ### target データ制約
@@ -213,7 +213,7 @@ companion はプロファイル編集 UI を持たず、studio が export した
 |---:|---|---|---|---|
 | 1 | ビルド | Windows に同梱される .NET Framework `csc.exe` で `src/*.cs` を `hands-companion.exe` にビルドする。外部ダウンロードなし。 | `companion/Build.bat`。CI では `nopause` 引数付き。 | `companion/Build.bat` |
 | 2 | 起動とプロファイル解決 | positional 引数の JSON、なければ exe と同じ場所の `profile.json` を読む。`Start-HandsCompanion.bat` は drag-and-drop または既定 `profile.json` で起動する。 | studio で export した JSON を渡す。 | `companion/src/Program.cs` `Run`; `companion/Start-HandsCompanion.bat` |
-| 3 | プロファイル検証 | strict JSON parser で読み、`ImportProfile` が envelope/bare profile を正規化する。コンパニオンが送れないキー token を含む場合も起動前に拒否する。 | 起動時に自動。 | `companion/src/Json.cs`; `companion/src/Profile.cs`; `companion/src/KeyMap.cs` `ValidateProfileKeys` |
+| 3 | プロファイル検証 | ファイルを strict UTF-8 として読み、RFC の数値文法に従う strict JSON parser で読む。不正バイト列や `01` / `1.` / `.5` などの非JSON数値は黙って解釈せず起動を拒否する。`ImportProfile` が envelope/bare profile を正規化し、コンパニオンが送れないキー token を含む場合も起動前に拒否する。 | 起動時に自動。 | `companion/src/Json.cs`; `companion/src/Profile.cs`; `companion/src/KeyMap.cs` `ValidateProfileKeys` |
 | 4 | CLI 補助 | `--dry-run` は送信せず送るはずの scan-code 操作をログに出す。`--selftest-send` は harmless な Shift tap を1回送って SendInput 可否を報告して終了する。`--help` / `-h` / `/?` は usage を表示する。 | コマンドライン引数。 | `companion/src/Program.cs` `Run`; `RunSelfTest`; `PrintUsage` |
 | 5 | XInput 入力 | `xinput1_4.dll`、だめなら `xinput9_1_0.dll` を probe し、slot 0–3 を約250Hzで poll する。A/B/X/Y、LB/RB、LT/RT、View/Menu、L3/R3、D-Pad を standard mapping index `b0`–`b15` に対応付け、trigger は30/255超で押下扱い。`b16` は常に false。 | XInput 対応コントローラを接続して companion を起動する。 | `companion/src/XInput.cs`; `Program.PollLoop` |
 | 6 | 切断時の解放 | コントローラ切断時に、engine 内で down のまま残っているボタンを synthetic up する。chord latch や longpress の遅発火を防ぐ。 | コントローラを抜く・切断する。 | `companion/src/Program.cs` `PollLoop` |
@@ -229,11 +229,11 @@ companion はプロファイル編集 UI を持たず、studio が export した
 
 | 対象 | 場所 | 実行方法 | カバー範囲 |
 |---|---|---|---|
-| Web core tests | `tests/run-tests.js` | `node tests/run-tests.js`（npm script では `npm test`） | `index.html` の `HANDS CORE` を抽出し、5 trigger、action normalization、share link、target、rule id uniqueness、localStorage 復元警告、エンジン境界条件を実行。現行計測では545 passed / 0 failed。 |
-| Web UI test | `tests/ui-main.js` | `xvfb-run -a <electron-binary> tests/ui-main.js --no-sandbox`（Linux の例。Electron binary が必要） | 実際の `index.html` を Electron で開き、starter profile、キーボードテスト入力、editor、capture、永続化、export/share link、言語切替、fake WebXR、localStorage 復元警告、重複 profile id 修理を確認。`docs/screenshot-main.png` も更新する。 |
-| locale freshness | `tools/build-locales.js` | `node tools/build-locales.js --check` | `locales/manifest.json` の8言語がそろい、各108キー・placeholder・`index.html` 埋め込み bundle が最新か確認。更新時は `--check` なしで実行。 |
+| Web core tests | `tests/run-tests.js` | `node tests/run-tests.js`（npm script では `npm test`） | `index.html` の `HANDS CORE` を抽出し、5 trigger、action normalization、share link、target、rule id uniqueness、localStorage 復元警告、エンジン境界条件を実行。現行計測では547 passed / 0 failed。 |
+| Web UI test | `tests/ui-main.js` | `xvfb-run -a <electron-binary> tests/ui-main.js --no-sandbox`（Linux の例。Electron binary が必要） | 実際の `index.html` を Electron で開き、starter profile、キーボードテスト入力、editor、capture、永続化、export/share link、言語切替、fake WebXR、通常 gamepad の切断時解放、strict UTF-8 import、数値入力の丸め、selector 上特殊な rule id、localStorage 復元警告、重複 profile id 修理を確認。`docs/screenshot-main.png` も更新する。 |
+| locale freshness | `tools/build-locales.js` | `node tools/build-locales.js --check` | `locales/manifest.json` の8言語がそろい、各112キー・placeholder・`index.html` 埋め込み bundle が最新か確認。更新時は `--check` なしで実行。 |
 | companion parity vectors | `companion/tools/gen-vectors.js`; `companion/tests/vectors.json` | `node companion/tools/gen-vectors.js` | `HANDS CORE` に scripted scenario を通し、32 scenario の期待発火列を生成する。通常は生成済み JSON をテストが読む。 |
-| companion logic tests | `companion/tests/logic/Tests.cs`; `companion/tests/logic/logic.csproj` | `dotnet run --project companion/tests/logic -- companion/tests/vectors.json companion/sample-profile.json` | JSON parser、normalization、KeyMap、Planner、32 parity vectors、sample profile end-to-end、loader refusal、target filter、rule id uniqueness。 |
+| companion logic tests | `companion/tests/logic/Tests.cs`; `companion/tests/logic/logic.csproj` | `dotnet run --project companion/tests/logic -- companion/tests/vectors.json companion/sample-profile.json` | strict JSON parser・UTF-8 decoding、normalization、KeyMap、Planner、32 parity vectors、sample profile end-to-end、loader refusal、target filter、rule id uniqueness。 |
 | companion shipped-source compile check | `companion/tests/shipcheck/shipcheck.csproj` | `dotnet build companion/tests/shipcheck` | Windows-only entry point と P/Invoke を含む出荷ソース全体が C# 5 で compile できること。 |
 | CI | `.github/workflows/ci.yml`; `.github/workflows/companion.yml` | GitHub Actions | Web 側は core tests と単一ファイル/外部参照禁止チェック。companion 側は Windows runner で `Build.bat` による exe build と logic/parity tests。 |
 
