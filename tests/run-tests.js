@@ -196,6 +196,89 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
   eq(e.handleEvent(null).length, 0, 'time: null event ignored');
 }
 
+/* ---- engine state keys that collide with Object.prototype ---- */
+{
+  const protoTokens = ['__proto__', 'constructor', 'toString'];
+  const pollution = [];
+  function noticeStatePollution(label) {
+    const spots = [];
+    if (({}).down !== undefined) spots.push('fresh object .down');
+    if (({}).downTime !== undefined) spots.push('fresh object .downTime');
+    if (Object.down !== undefined) spots.push('Object.down');
+    if (Object.downTime !== undefined) spots.push('Object.downTime');
+    if (Object.prototype.toString.down !== undefined) spots.push('Object.prototype.toString.down');
+    if (Object.prototype.toString.downTime !== undefined) spots.push('Object.prototype.toString.downTime');
+    if (spots.length) pollution.push(label + ': ' + spots.join(', '));
+  }
+  function scrubStatePollution() {
+    delete Object.prototype.down;
+    delete Object.prototype.downTime;
+    delete Object.down;
+    delete Object.downTime;
+    delete Object.prototype.toString.down;
+    delete Object.prototype.toString.downTime;
+  }
+
+  protoTokens.forEach(function (token) {
+    const first = HC.createEngine([rule('press', [token])]);
+    const second = HC.createEngine([rule('press', [token])]);
+    eq(second.isDown(token), false, 'proto-guard press: ' + token + ' starts up in an independent engine');
+    eq(down(first, token, 0).length, 1, 'proto-guard press: ' + token + ' fires');
+    eq(first.isDown(token), true, 'proto-guard press: ' + token + ' is down in the pressed engine');
+    eq(second.isDown(token), false, 'proto-guard press: ' + token + ' does not leak into another engine');
+    eq(down(second, token, 10).length, 1, 'proto-guard press: ' + token + ' still has its own down edge in another engine');
+    up(second, token, 20);
+    second.reset();
+    eq(second.isDown(token), false, 'proto-guard press: reset recreates ' + token + ' button state as an ordinary false value');
+    eq(down(second, token, 30).length, 1, 'proto-guard press: ' + token + ' fires again after reset');
+    noticeStatePollution('press ' + token);
+    scrubStatePollution();
+
+    const chord = HC.createEngine([rule('chord', [token, 'Z'], { windowMs: 100 })]);
+    down(chord, token, 0);
+    eq(down(chord, 'Z', 50).length, 1, 'proto-guard chord: ' + token + ' member fires');
+    noticeStatePollution('chord ' + token);
+    scrubStatePollution();
+
+    const long = HC.createEngine([rule('longpress', [token], { holdMs: 100 })]);
+    down(long, token, 0);
+    eq(long.advanceTo(100).length, 1, 'proto-guard longpress: ' + token + ' fires');
+    noticeStatePollution('longpress ' + token);
+    scrubStatePollution();
+
+    const dbl = HC.createEngine([rule('double', [token], { intervalMs: 350 })]);
+    down(dbl, token, 0); up(dbl, token, 10);
+    eq(down(dbl, token, 100).length, 1, 'proto-guard double: ' + token + ' fires');
+    noticeStatePollution('double ' + token);
+    scrubStatePollution();
+
+    const seq = HC.createEngine([rule('sequence', [token, 'Z'], { windowMs: 800 })]);
+    down(seq, token, 0);
+    eq(down(seq, 'Z', 100).length, 1, 'proto-guard sequence: ' + token + ' member fires');
+    noticeStatePollution('sequence ' + token);
+    scrubStatePollution();
+  });
+
+  ['__proto__', 'constructor'].forEach(function (id) {
+    const r = rule('double', ['A'], { intervalMs: 350 });
+    r.id = id;
+    const e = HC.createEngine([r]);
+    down(e, 'A', 0); up(e, 'A', 10);
+    eq(down(e, 'A', 100).map(function (f) { return f.ruleId; }), [id],
+      'proto-guard rule id: ' + id + ' keeps double-press state');
+    up(e, 'A', 110);
+    down(e, 'A', 200); up(e, 'A', 210);
+    e.reset();
+    eq(down(e, 'A', 300).length, 0,
+      'proto-guard rule id: reset drops the pending pair for ' + id);
+    up(e, 'A', 310);
+    eq(down(e, 'A', 400).map(function (f) { return f.ruleId; }), [id],
+      'proto-guard rule id: ' + id + ' fires again after reset');
+  });
+
+  eq(pollution, [], 'proto-guard pollution: button state never escapes onto shared objects');
+}
+
 /* ---- normalization ---- */
 {
   const errs = [];

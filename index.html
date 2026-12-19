@@ -809,7 +809,7 @@
      ignored. Event times are clamped to be non-decreasing. */
   HC.createEngine = function (rawRules) {
     var rules = [];
-    var state = { btn: {}, rs: {}, now: 0 };
+    var state = { btn: Object.create(null), rs: Object.create(null), now: 0 };
     var errors = [];
     (function init() {
       var list = Array.isArray(rawRules) ? rawRules : [];
@@ -952,7 +952,7 @@
         return out;
       },
       reset: function () {
-        state.btn = {};
+        state.btn = Object.create(null);
         for (var id in state.rs) {
           var k = null;
           for (var i = 0; i < rules.length; i++) if (rules[i].id === id) k = rules[i].trigger.kind;
