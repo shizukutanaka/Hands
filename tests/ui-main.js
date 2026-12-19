@@ -155,6 +155,54 @@ app.whenReady().then(async () => {
     await win.loadURL(fileUrl);
     await sleep(500);
 
+    /* --- editor numeric input: fractional milliseconds follow the core's rounding,
+       not parseInt's silent truncation --- */
+    await run('document.getElementById("addRuleBtn").click()');
+    await sleep(80);
+    await run('var k5 = document.getElementById("edKind"); k5.value = "longpress"; k5.dispatchEvent(new Event("change", {bubbles:true}))');
+    await sleep(30);
+    await run('document.querySelectorAll("#buttonPicker button")[0].click()');
+    await run('var h = document.getElementById("edHold"); h.value = "10.9"');
+    await run('var ak = document.getElementById("edActionKind"); ak.value = "none"; ak.dispatchEvent(new Event("change", {bubbles:true}))');
+    await run('document.getElementById("saveRuleBtn").click()');
+    await sleep(100);
+    check('fractional holdMs is rounded like the core, not truncated', await run('(function () { var d = JSON.parse(localStorage.getItem("hands.studio.v1")); var p = d.profiles.filter(function (x) { return x.id === d.activeId; })[0]; return p.rules[p.rules.length - 1].trigger.holdMs === 11; })()'));
+
+    /* --- valid UTF-8 file import still works through the strict decoder --- */
+    const validProfilesBefore = await run('JSON.parse(localStorage.getItem("hands.studio.v1")).profiles.length');
+    await run('(function () {' +
+      ' var text = ' + JSON.stringify('{"app":"hands","version":1,"profile":{"name":"有効","rules":[]}}') + ';' +
+      ' var encoded = new TextEncoder().encode(text); var bytes = [239, 187, 191];' +
+      ' for (var i = 0; i < encoded.length; i++) bytes.push(encoded[i]);' +
+      ' var dt = new DataTransfer(); dt.items.add(new File([new Uint8Array(bytes)], "good.json", { type: "application/json" }));' +
+      ' var input = document.getElementById("importFile"); input.files = dt.files; input.dispatchEvent(new Event("change", { bubbles: true }));' +
+      ' })()');
+    await sleep(250);
+    check('valid UTF-8 JSON file with BOM still imports', await run('(function () { var d = JSON.parse(localStorage.getItem("hands.studio.v1")); return d.profiles.length === ' + (validProfilesBefore + 1) + ' && d.profiles[d.profiles.length - 1].name === "有効" && d.activeId === d.profiles[d.profiles.length - 1].id; })()'));
+
+    /* --- malformed UTF-8 file import: bytes are not silently replaced with U+FFFD --- */
+    const utf8ProfilesBefore = await run('JSON.parse(localStorage.getItem("hands.studio.v1")).profiles.length');
+    await run('(function () {' +
+      ' var bytes = []; function add(s) { for (var i = 0; i < s.length; i++) bytes.push(s.charCodeAt(i)); }' +
+      ' add(' + JSON.stringify('{"name":"bad') + '); bytes.push(255); add(' + JSON.stringify('","rules":[]}') + ');' +
+      ' var dt = new DataTransfer(); dt.items.add(new File([new Uint8Array(bytes)], "bad.json", { type: "application/json" }));' +
+      ' var input = document.getElementById("importFile"); input.files = dt.files; input.dispatchEvent(new Event("change", { bubbles: true }));' +
+      ' })()');
+    await sleep(250);
+    check('malformed UTF-8 file does not import a replacement-character profile', await run('JSON.parse(localStorage.getItem("hands.studio.v1")).profiles.length') === utf8ProfilesBefore);
+    check('malformed UTF-8 file reports a decode error', await run('document.getElementById("profileErr").textContent.indexOf("utf-8") >= 0'));
+
+    /* --- valid but selector-hostile rule ids still flash/log instead of breaking the input path --- */
+    await run('(function () {' +
+      ' var r = { id: ' + JSON.stringify('selector"hostile\\id') + ', name: "Selector Hostile", enabled: true, trigger: { kind: "press", buttons: ["k0"] }, action: { kind: "keys", keys: ["A"] } };' +
+      ' var p = { id: "selector-profile", name: "Selector Profile", rules: [r] };' +
+      ' localStorage.setItem("hands.studio.v1", JSON.stringify({ v: 1, lang: "ja", profiles: [p], activeId: "selector-profile", padPresets: {} }));' +
+      ' })()');
+    await win.reload();
+    await sleep(400);
+    await key('keydown', 'KeyA', 'a'); await sleep(100); await key('keyup', 'KeyA', 'a');
+    check('rule id containing quote/backslash still fires and logs', await run('document.getElementById("log").textContent.indexOf("Selector Hostile") >= 0'));
+
     /* --- language switch --- */
     await run('var l = document.getElementById("langSel"); l.value = "en"; l.dispatchEvent(new Event("change", {bubbles:true}))');
     await sleep(50);
@@ -222,6 +270,31 @@ app.whenReady().then(async () => {
     check('ending VR releases the pad and resets the button', await run('document.getElementById("padList").textContent.indexOf("未接続") >= 0 && document.getElementById("xrBtn").textContent === "VR に入って読む（WebXR）"'));
     check('a button held when VR ends is released (long press does not fire later)', await run('document.getElementById("log").textContent.indexOf("XR Hold") < 0'));
     win.webContents.debugger.detach();
+
+    /* --- ordinary gamepad disconnect: a held button is released synthetically,
+       just like the WebXR and companion paths --- */
+    await run('(function () {' +
+      ' var r = { id: "pad-hold-rule", name: "Pad Hold", enabled: true, trigger: { kind: "longpress", buttons: ["g0b4"], holdMs: 400 }, action: { kind: "keys", keys: ["Enter"] } };' +
+      ' var p = { id: "pad-profile", name: "Pad Profile", rules: [r] };' +
+      ' localStorage.setItem("hands.studio.v1", JSON.stringify({ v: 1, lang: "ja", profiles: [p], activeId: "pad-profile", padPresets: {} }));' +
+      ' })()');
+    await win.reload();
+    await sleep(400);
+    await run('(function () {' +
+      ' var buttons = []; for (var i = 0; i < 17; i++) buttons.push({ pressed: false, value: 0 });' +
+      ' window.__gp = { index: 0, id: "Fake Pad", mapping: "standard", buttons: buttons, axes: [] };' +
+      ' Object.defineProperty(navigator, "getGamepads", { configurable: true, value: function () { return [window.__gp]; } });' +
+      ' var ev = new Event("gamepadconnected"); Object.defineProperty(ev, "gamepad", { value: window.__gp }); window.dispatchEvent(ev);' +
+      ' })()');
+    await sleep(120);
+    await run('window.__gp.buttons[4].pressed = true');
+    await sleep(120);
+    await run('(function () {' +
+      ' Object.defineProperty(navigator, "getGamepads", { configurable: true, value: function () { return [null]; } });' +
+      ' var ev = new Event("gamepaddisconnected"); Object.defineProperty(ev, "gamepad", { value: window.__gp }); window.dispatchEvent(ev);' +
+      ' })()');
+    await sleep(650);
+    check('disconnecting a pad with a held button does not fire its longpress later', await run('document.getElementById("log").textContent.indexOf("Pad Hold") < 0'));
 
     /* --- storage restore: partially corrupt profiles show what was skipped --- */
     await run('(function () {' +

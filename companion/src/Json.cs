@@ -261,19 +261,28 @@ namespace HandsCompanion
             {
                 int start = pos;
                 if (pos < s.Length && s[pos] == '-') pos++;
-                while (pos < s.Length && s[pos] >= '0' && s[pos] <= '9') pos++;
+                if (pos >= s.Length) throw new FormatException("json: invalid value at offset " + start);
+                if (s[pos] == '0') pos++;
+                else if (s[pos] >= '1' && s[pos] <= '9')
+                {
+                    while (pos < s.Length && s[pos] >= '0' && s[pos] <= '9') pos++;
+                }
+                else throw new FormatException("json: invalid value at offset " + start);
                 if (pos < s.Length && s[pos] == '.')
                 {
                     pos++;
+                    int digits = pos;
                     while (pos < s.Length && s[pos] >= '0' && s[pos] <= '9') pos++;
+                    if (pos == digits) throw new FormatException("json: invalid number '" + s.Substring(start, pos - start) + "'");
                 }
                 if (pos < s.Length && (s[pos] == 'e' || s[pos] == 'E'))
                 {
                     pos++;
                     if (pos < s.Length && (s[pos] == '+' || s[pos] == '-')) pos++;
+                    int digits = pos;
                     while (pos < s.Length && s[pos] >= '0' && s[pos] <= '9') pos++;
+                    if (pos == digits) throw new FormatException("json: invalid number '" + s.Substring(start, pos - start) + "'");
                 }
-                if (pos == start) throw new FormatException("json: invalid value at offset " + start);
                 string num = s.Substring(start, pos - start);
                 double d;
                 if (!double.TryParse(num, NumberStyles.Float, CultureInfo.InvariantCulture, out d))

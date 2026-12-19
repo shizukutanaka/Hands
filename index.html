@@ -700,7 +700,8 @@
         if ((c & 0xC0) !== 0x80) throw new Error('invalid text encoding');
         cp = (cp << 6) | (c & 63);
       }
-      if ((len === 2 && cp < 0x80) || (len === 3 && cp < 0x800) || (len === 4 && cp < 0x10000)) {
+      if ((len === 2 && cp < 0x80) || (len === 3 && cp < 0x800) || (len === 4 && cp < 0x10000)
+        || (cp >= 0xD800 && cp <= 0xDFFF) || cp > 0x10FFFF) {
         throw new Error('invalid text encoding');
       }
       out += String.fromCodePoint(cp);
@@ -2384,7 +2385,7 @@
     renderPads();
   });
   window.addEventListener('gamepaddisconnected', function (e) {
-    if (knownPads[e.gamepad.index]) knownPads[e.gamepad.index].connected = false;
+    releasePad(e.gamepad.index, performance.now());
     renderPads();
   });
 
@@ -2469,6 +2470,7 @@
     return d.toTimeString().slice(0, 8) + '.' + String(d.getMilliseconds()).padStart(3, '0');
   }
   var flashTimer = null;
+  var ruleCardEls = Object.create(null);
   function flash(text) {
     var f = $('flash');
     f.textContent = text;
@@ -2490,7 +2492,7 @@
   }
   function handleFired(f) {
     if (xr) xr.flashUntil = performance.now() + 250;
-    var card = document.querySelector('[data-rule-id="' + f.ruleId + '"]');
+    var card = ruleCardEls[f.ruleId] || null;
     if (card) {
       card.classList.add('flash');
       setTimeout(function () { card.classList.remove('flash'); }, 650);
@@ -2533,6 +2535,7 @@
     $('targetProcess').value = active && active.target ? (active.target.processName || '') : '';
     var list = $('ruleList');
     list.innerHTML = '';
+    ruleCardEls = Object.create(null);
     if (!active) return;
     active.rules.forEach(function (rule) {
       var card = document.createElement('div');
@@ -2564,6 +2567,7 @@
       editBtn.addEventListener('click', function () { openEditor(rule); });
       card.appendChild(sw); card.appendChild(main); card.appendChild(editBtn);
       list.appendChild(card);
+      ruleCardEls[rule.id] = card;
     });
     var saveResult = storageSaveResultText();
     if (saveResult) $('profileErr').textContent = saveResult;
@@ -2728,7 +2732,7 @@
       din.type = 'number'; din.min = '0'; din.max = '60000'; din.step = '10'; din.value = step.delayMs;
       din.style.width = '90px';
       din.addEventListener('change', function () {
-        var v = parseInt(din.value, 10);
+        var v = din.value === '' ? NaN : Number(din.value);
         step.delayMs = isFinite(v) ? v : HC.DEFAULTS.macroDelayMs;
       });
       var rm = document.createElement('button');
@@ -2740,7 +2744,8 @@
     });
   }
   function numVal(id, def) {
-    var v = parseInt($(id).value, 10);
+    var raw = $(id).value;
+    var v = raw === '' ? NaN : Number(raw);
     return isFinite(v) ? v : def;
   }
   function saveRule() {
@@ -2999,7 +3004,15 @@
       }
       var reader = new FileReader();
       reader.onload = function () {
-        var res = HC.importProfile(String(reader.result));
+        var text;
+        try {
+          text = new TextDecoder('utf-8', { fatal: true }).decode(reader.result);
+        } catch (e) {
+          $('profileErr').textContent = t('importFailed') + 'utf-8: ' + ((e && e.message) || 'invalid text encoding');
+          $('importFile').value = '';
+          return;
+        }
+        var res = HC.importProfile(text);
         if (res.profile) {
           res.profile.id = freshProfileId();
           store.profiles.push(res.profile);
@@ -3011,7 +3024,7 @@
         }
         $('importFile').value = '';
       };
-      reader.readAsText(file);
+      reader.readAsArrayBuffer(file);
     });
     $('shareBtn').addEventListener('click', function () {
       var p = activeProfile(); if (!p) return;

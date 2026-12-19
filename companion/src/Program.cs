@@ -90,13 +90,12 @@ namespace HandsCompanion
             }
 
             string text;
-            try { text = File.ReadAllText(profilePath, Encoding.UTF8); }
+            try { text = ProfileIO.DecodeUtf8(File.ReadAllBytes(profilePath)); }
             catch (Exception e)
             {
                 Log.Error("cannot read profile file: " + e.Message);
                 return 2;
             }
-            if (text.Length > 0 && text[0] == '\uFEFF') text = text.Substring(1);
 
             var loaded = ProfileIO.ImportProfile(text);
             if (loaded.Profile == null || loaded.Errors.Count > 0)

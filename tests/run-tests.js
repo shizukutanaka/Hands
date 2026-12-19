@@ -495,7 +495,7 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
   eq(HC.IMPORT_MAX_FILE_BYTES, 3000000, 'bounds: file byte cap is pinned');
   eq(HC.IMPORT_MAX_FILE_BYTES, HC.IMPORT_MAX_TEXT_LENGTH * 3, 'bounds: file byte cap derives from the text cap');
   {
-    const handler = html.match(/\$\('importFile'\)\.addEventListener\('change', function \(\) \{([\s\S]*?)readAsText/);
+    const handler = html.match(/\$\('importFile'\)\.addEventListener\('change', function \(\) \{([\s\S]*?)readAsArrayBuffer/);
     ok(!!handler, 'presize: importFile change handler found');
     ok(handler && /file\.size > HC\.IMPORT_MAX_FILE_BYTES/.test(handler[1]),
       'presize: handler checks file.size against IMPORT_MAX_FILE_BYTES before reading');
@@ -604,6 +604,21 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
   eq(titleOnly.profile.target, { titleContains: 'Game' }, 'target: title-only target accepted');
   const procOnly = HC.normalizeProfile({ name: 'PO', rules: [], target: { processName: 'GAME.EXE' } });
   eq(procOnly.profile.target, { processName: 'GAME' }, 'target: process-only target accepted, .EXE stripped');
+}
+
+
+/* ---- share transport rejects malformed UTF-8 instead of decoding it to a different string ---- */
+{
+  const prefix = '{"name":"bad';
+  const suffix = '","rules":[]}';
+  const bytes = [];
+  for (const ch of prefix) bytes.push(ch.charCodeAt(0));
+  bytes.push(0xED, 0xA0, 0x80); /* UTF-8-shaped lone surrogate U+D800: never valid UTF-8 */
+  for (const ch of suffix) bytes.push(ch.charCodeAt(0));
+  const malformedUtf8 = HC.decodeShareLink('#s=' + Buffer.from(bytes).toString('base64url'));
+  eq(malformedUtf8.profile, null, 'share: UTF-8 lone-surrogate byte sequence is rejected');
+  ok(malformedUtf8.errors.some(function (e) { return e.indexOf('share:') === 0; }),
+    'share: malformed UTF-8 carries a share error');
 }
 
 /* ---- share links ---- */
