@@ -2077,7 +2077,7 @@
           var padPresets = normalizePadPresets(data.padPresets);
           store.padPresets = padPresets.presets;
           padPresets.errors.forEach(function (err) { storageLoadErrors.push(err); });
-          if (data.lang && I18N[data.lang]) lang = data.lang;
+          if (data.lang && Object.prototype.hasOwnProperty.call(I18N, data.lang)) lang = data.lang;
           // A regenerated id is a repair like any other: if it is not
           // saved, the next load regenerates a different random id again,
           // so stored references to the profile (or its rules) can never

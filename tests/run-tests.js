@@ -838,9 +838,9 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
 
     function storageHarness(localStorage) {
       const boot = new Function('localStorage', 'HC', 'I18N', 't', 'lang',
-        '"use strict";' + pm[1] + '\nreturn { loadStore: loadStore, saveStore: saveStore, store: store, storageLoadResultText: storageLoadResultText, storageLoadFailedText: storageLoadFailedText, storageSaveResultText: storageSaveResultText, storageWarnings: function () { return storageLoadErrors; }, rememberPadPreset: rememberPadPreset };'
+        '"use strict";' + pm[1] + '\nreturn { loadStore: loadStore, saveStore: saveStore, store: store, storageLoadResultText: storageLoadResultText, storageLoadFailedText: storageLoadFailedText, storageSaveResultText: storageSaveResultText, storageWarnings: function () { return storageLoadErrors; }, rememberPadPreset: rememberPadPreset, currentLang: function () { return lang; } };'
       );
-      return boot(localStorage, HC, { ja: {} }, function (key) { return key; }, 'ja');
+      return boot(localStorage, HC, { ja: {}, en: {} }, function (key) { return key; }, 'ja');
     }
 
     const unreadableWrites = [];
@@ -921,6 +921,27 @@ eq(HC.TRIGGER_KINDS, ['press', 'chord', 'longpress', 'double', 'sequence'], 'tri
 
     const healthy = loadProfiles([{ id: 'p-healthy', name: 'P', rules: [validRule] }], 'a clean profile for load-failure text');
     eq(healthy.api.storageLoadFailedText(), '', 'storage load: successful load has no load-failure text');
+
+    function langHarness(langValue) {
+      return shapeHarness(JSON.stringify({
+        v: 1, lang: langValue,
+        profiles: [{ id: 'p-lang', name: 'Lang', rules: [validRule] }],
+        activeId: 'p-lang', padPresets: {}
+      }));
+    }
+    eq(langHarness('en').api.currentLang(), 'en', 'storage lang: a valid stored locale is preserved');
+    [
+      ['an unknown locale', 'not-a-locale'],
+      ['the inherited constructor member', 'constructor'],
+      ['the inherited toString member', 'toString'],
+      ['the inherited prototype object', '__proto__']
+    ].forEach(function (c) {
+      const h = langHarness(c[1]);
+      eq(h.api.currentLang(), 'ja', 'storage lang: ' + c[0] + ' does not replace the default locale');
+      h.api.saveStore();
+      eq(JSON.parse(h.writes[h.writes.length - 1] || '{}').lang, 'ja',
+        'storage lang: ' + c[0] + ' is not written back on the next save');
+    });
 
     function activeIdHarness(saved) {
       return shapeHarness(JSON.stringify(saved));
