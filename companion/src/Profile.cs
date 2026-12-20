@@ -152,6 +152,23 @@ namespace HandsCompanion
             return v;
         }
 
+        private static bool IsJsTrimWhitespace(char c)
+        {
+            return c == '\u0009' || c == '\u000A' || c == '\u000B' || c == '\u000C' || c == '\u000D'
+                || c == '\u0020' || c == '\u00A0' || c == '\u1680'
+                || (c >= '\u2000' && c <= '\u200A')
+                || c == '\u2028' || c == '\u2029' || c == '\u202F' || c == '\u205F' || c == '\u3000'
+                || c == '\uFEFF';
+        }
+
+        internal static string TrimJsWhitespace(string v)
+        {
+            int start = 0, end = v.Length;
+            while (start < end && IsJsTrimWhitespace(v[start])) start++;
+            while (end > start && IsJsTrimWhitespace(v[end - 1])) end--;
+            return start == 0 && end == v.Length ? v : v.Substring(start, end - start);
+        }
+
         private static Dictionary<string, object> AsDict(object v)
         {
             return v as Dictionary<string, object>;
@@ -351,9 +368,10 @@ namespace HandsCompanion
             if (titleRaw != null)
             {
                 string title = titleRaw as string;
-                if (title == null || title.Trim().Length == 0 || title.Trim().Length > 256)
+                string trimmedTitle = title == null ? null : TrimJsWhitespace(title);
+                if (title == null || trimmedTitle.Length == 0 || trimmedTitle.Length > 256)
                     errors.Add("target.titleContains: must be a string of 1..256 characters");
-                else target.TitleContains = title.Trim();
+                else target.TitleContains = trimmedTitle;
             }
             object procRaw = Get(raw, "processName");
             if (procRaw != null)
@@ -365,7 +383,7 @@ namespace HandsCompanion
                 }
                 else
                 {
-                    string pn = proc.Trim();
+                    string pn = TrimJsWhitespace(proc);
                     if (pn.Length >= 4 && pn.Substring(pn.Length - 4).Equals(".exe", StringComparison.OrdinalIgnoreCase))
                         pn = pn.Substring(0, pn.Length - 4);
                     if (pn.Length == 0 || pn.Length > 128 || pn.IndexOfAny(new char[] { '\\', '/', ':', '*', '?', '"', '<', '>', '|' }) >= 0)

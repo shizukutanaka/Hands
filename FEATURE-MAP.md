@@ -71,7 +71,7 @@ Hands は、単一ファイルの Web UI（`index.html`）と、それを包む 
 | JSON export | active プロファイルを正規化して `{app,version,profile}` envelope の JSON としてダウンロードする。ファイル名はプロファイル名を sanitize した `hands-profile-*.json`。正規化で profile が作れない場合は理由を表示してダウンロードしない。一部ルールや target が除外された場合は書き出しつつ理由を表示する（`HC.exportProfile` は `{json, errors}` を返す）。 | 「書き出し (JSON)」。 | `index.html` `exportBtn`; `HC.exportProfile` |
 | JSON import | ファイルを読み、Hands envelope または裸の profile object を検証する。ファイルは strict UTF-8 として読み、不正バイト列は U+FFFD へ置き換えず理由を表示して拒否する。テキスト長（1,000,000文字）とルール件数（1,000件）の全体上限があり、超過は理由を表示して拒否する。`profile` が作れる場合は新しいプロファイル id を付けて追加し active にする。`profile` が null の致命的な不正では理由を表示し、既存プロファイルを変えない。一部ルールや target だけ不正な場合の部分的な結果については「プロファイル JSON と id の扱い」を参照。 | 「読み込み」から `.json` を選ぶ。 | `index.html` `importBtn`; `importFile`; `HC.importProfile` |
 | 共有リンク | export envelope を UTF-8 → base64url にして `#s=` fragment に載せ、URL を clipboard にコピーする。clipboard が使えなければ prompt で見せる。fragment 長の上限は8000文字。 | 「リンクで共有」。 | `index.html` `shareBtn`; `HC.encodeShareLink` |
-| 共有リンク import | `#s=` 付きで開くと payload を復号し、JSON import と同じ検証を経る。base64url として読めた後のバイト列が strict UTF-8 として不正（孤立サロゲート形など）でも置換文字へ化けさせず拒否する。`profile` が作れる場合は新規プロファイルとして追加・active 化する。fragment は decode 前に address bar から外す。リンク自体が壊れて `profile` が null の場合は理由を表示し何も追加しない。部分的な不正時の扱いは JSON import と同じ。 | 共有された URL を開く。 | `index.html` `consumeShareLink`; `HC.decodeShareLink` |
+| 共有リンク import | `#s=` 付きで開くと payload を復号し、JSON import と同じ検証を経る。base64url として読めた後のバイト列が strict UTF-8 として不正（孤立サロゲート形など）でも置換文字へ化けさせず拒否する。`profile` が作れる場合は新規プロファイルとして追加・active 化する。保存に成功した場合だけ fragment を address bar から外し、保存に失敗した場合は shared profile の残るコピーとして fragment を残しつつ保存失敗を表示する。リンク自体が壊れて `profile` が null の場合は理由を表示し何も追加しない。部分的な不正時の扱いは JSON import と同じ。 | 共有された URL を開く。 | `index.html` `consumeShareLink`; `HC.decodeShareLink` |
 | target filter 入力 | companion が送信先を絞るための `titleContains` / `processName` をプロファイルに保存する。両方空なら filter なし。不正値はエラー表示して保存しない。Web UI 自身はキーを送らないため、ここではデータ編集だけを行う。 | 「送信先の絞り込み（コンパニオン用）」の2欄。 | `index.html` `targetTitle`; `targetProcess`; `applyTargetFromInputs`; `HC.normalizeTarget` |
 | 永続化 | 言語、プロファイル列、active id、pad preset 選択を localStorage `hands.studio.v1` に保存する。storage が使えない場合は session 内だけの状態になる。 | 通常操作で自動保存。 | `index.html` `LS_KEY`; `saveStore`; `loadStore` |
 | 破損・重複データの修理 | 保存データはプロファイル単位で正規化して読む。プロファイル id の欠落・重複は全プロファイルを残したまま新 id で修理する。rule id の重複も正規化時に解消する。 | アプリ起動時。 | `index.html` `loadStore`; `uniquifyProfileIds`; `HC.normalizeProfile` |
@@ -183,8 +183,8 @@ export が作る通常形は次の envelope です。`version` は現行 **1** �
 
 | フィールド | 意味 | 制約 |
 |---|---|---|
-| `titleContains` | foreground window title に含まれるべき文字列。case-insensitive substring。 | trim 後1–256文字。 |
-| `processName` | foreground window の owning process 名。case-insensitive、末尾 `.exe` は無視。 | trim し `.exe` を除去した bare name が1–128文字。path separator と wildcard 相当文字（`\`、`/`、`:`、`*`、`?`、`"`、`<`、`>`、縦棒）は拒否。 |
+| `titleContains` | foreground window title に含まれるべき文字列。case-insensitive substring。 | JavaScript `trim()` と同じ whitespace set で trim 後1–256文字。 |
+| `processName` | foreground window の owning process 名。case-insensitive、末尾 `.exe` は無視。 | JavaScript `trim()` と同じ whitespace set で trim し `.exe` を除去した bare name が1–128文字。path separator と wildcard 相当文字（`\`、`/`、`:`、`*`、`?`、`"`、`<`、`>`、縦棒）は拒否。 |
 
 `target` 自体がない、または null の場合は filter なし（全ウィンドウ対象）です。`target` object がある場合は少なくとも一方が必要で、両方ある時は AND です。
 
@@ -219,7 +219,7 @@ companion はプロファイル編集 UI を持たず、studio が export した
 | 6 | 切断時の解放 | コントローラ切断時に、engine 内で down のまま残っているボタンを synthetic up する。chord latch や longpress の遅発火を防ぐ。 | コントローラを抜く・切断する。 | `companion/src/Program.cs` `PollLoop` |
 | 7 | 検出エンジン | `Engine` は `HC.createEngine` の C# port。raw rule JSON を同じ手順で正規化し、enabled なルールだけを判定する。不正ルールは error として集め、valid rule だけの部分適用は startup が拒否する。 | プロファイル読込後、全入力イベントに対して自動。 | `companion/src/Engine.cs`; `Program.ExtractRawRules` |
 | 8 | キー操作 planner | `keys` を down順/up逆順の tap に、`macro` を delay 付き step 列に、`none` を空操作列に変換する。platform 非依存で単体テスト可能な純粋ロジック。 | ルール発火ごと。 | `companion/src/Planner.cs` `Plan` |
-| 9 | target filter | プロファイルの `target` に一致しない foreground window では送信せず、foreground title/process と要求条件を含む理由をログに出す。判定は送信ごとに行う。 | studio の「送信先の絞り込み」で JSON に保存した値。 | `companion/src/TargetFilter.cs`; `Program.HandleFired`; `WindowsSender.ForegroundTitle`; `WindowsSender.ForegroundProcessName` |
+| 9 | target filter | プロファイルの `target` に一致しない foreground window では送信せず、foreground title/process と要求条件を含む理由をログに出す。判定は送信ごとに行う。title または process を読めない場合は表示用の sentinel を判定入力に使わず、空値として fail closed する。 | studio の「送信先の絞り込み」で JSON に保存した値。 | `companion/src/TargetFilter.cs`; `Program.HandleFired`; `WindowsSender.ForegroundTitleForFilter`; `WindowsSender.ForegroundProcessName` |
 | 10 | SendInput 注入 | 計画済み操作を scan code (`KEYEVENTF_SCANCODE`) で送る。delay があれば batch を flush して sleep する。一部でも拒否された場合は、win32 error と foreground window title を含む injection problem をログに出す。 | target filter 通過後、`--dry-run` でないこと。 | `companion/src/Sender.cs` `WindowsSender.Send` |
 | 11 | キー token 変換 | UI が保存する token を PS/2 set-1 scan code に変換する。Ctrl/Alt/Shift は左修飾、Meta は左 Windows key。punctuation は US layout。raw の `Escape`/`Control`/空白 spelling や小文字1文字も受け付けるが、scan-code equivalent がないキーは startup error。 | プロファイル検証と送信計画時。 | `companion/src/KeyMap.cs` |
 | 12 | ログ | console と exe 横の `hands-companion.log` に同じ行を追記する。起動時には active rules、input/output 形態、target filter、停止方法を出す。 | companion 起動中に自動。 | `companion/src/Program.cs` `Log` |
@@ -230,10 +230,10 @@ companion はプロファイル編集 UI を持たず、studio が export した
 | 対象 | 場所 | 実行方法 | カバー範囲 |
 |---|---|---|---|
 | Web core tests | `tests/run-tests.js` | `node tests/run-tests.js`（npm script では `npm test`） | `index.html` の `HANDS CORE` を抽出し、5 trigger、action normalization、share link、target、rule id uniqueness、localStorage 復元警告、エンジン境界条件を実行。現行計測では547 passed / 0 failed。 |
-| Web UI test | `tests/ui-main.js` | `xvfb-run -a <electron-binary> tests/ui-main.js --no-sandbox`（Linux の例。Electron binary が必要） | 実際の `index.html` を Electron で開き、starter profile、キーボードテスト入力、editor、capture、永続化、export/share link、言語切替、fake WebXR、通常 gamepad の切断時解放、strict UTF-8 import、数値入力の丸め、selector 上特殊な rule id、localStorage 復元警告、重複 profile id 修理を確認。`docs/screenshot-main.png` も更新する。 |
+| Web UI test | `tests/ui-main.js` | `xvfb-run -a <electron-binary> tests/ui-main.js --no-sandbox`（Linux の例。Electron binary が必要） | 実際の `index.html` を Electron で開き、starter profile、キーボードテスト入力、editor、capture、永続化、export/share link、言語切替、fake WebXR、通常 gamepad の切断時解放、strict UTF-8 import、import/share 時の保存失敗表示、保存失敗時の share fragment 保持、数値入力の丸め、selector 上特殊な rule id、localStorage 復元警告、重複 profile id 修理を確認。`docs/screenshot-main.png` も更新する。 |
 | locale freshness | `tools/build-locales.js` | `node tools/build-locales.js --check` | `locales/manifest.json` の8言語がそろい、各112キー・placeholder・`index.html` 埋め込み bundle が最新か確認。更新時は `--check` なしで実行。 |
 | companion parity vectors | `companion/tools/gen-vectors.js`; `companion/tests/vectors.json` | `node companion/tools/gen-vectors.js` | `HANDS CORE` に scripted scenario を通し、32 scenario の期待発火列を生成する。通常は生成済み JSON をテストが読む。 |
-| companion logic tests | `companion/tests/logic/Tests.cs`; `companion/tests/logic/logic.csproj` | `dotnet run --project companion/tests/logic -- companion/tests/vectors.json companion/sample-profile.json` | strict JSON parser・UTF-8 decoding、normalization、KeyMap、Planner、32 parity vectors、sample profile end-to-end、loader refusal、target filter、rule id uniqueness。 |
+| companion logic tests | `companion/tests/logic/Tests.cs`; `companion/tests/logic/logic.csproj` | `dotnet run --project companion/tests/logic -- companion/tests/vectors.json companion/sample-profile.json` | strict JSON parser・UTF-8 decoding、normalization、KeyMap、Planner、32 parity vectors、sample profile end-to-end、loader refusal、target filter、JavaScript `trim()` との whitespace parity、title 取得不可時の fail closed、rule id uniqueness。 |
 | companion shipped-source compile check | `companion/tests/shipcheck/shipcheck.csproj` | `dotnet build companion/tests/shipcheck` | Windows-only entry point と P/Invoke を含む出荷ソース全体が C# 5 で compile できること。 |
 | CI | `.github/workflows/ci.yml`; `.github/workflows/companion.yml` | GitHub Actions | Web 側は core tests と単一ファイル/外部参照禁止チェック。companion 側は Windows runner で `Build.bat` による exe build と logic/parity tests。 |
 
@@ -244,7 +244,7 @@ companion はプロファイル編集 UI を持たず、studio が export した
 | 単一ページ画面（`index.html`） | 1 | 1 | 一致 |
 | UIパネル（`<section class="panel">`） | 4 | 4 | 一致 |
 | 静的 UI コントロール（button/select/input） | 15 / 4 / 9（計28） | 15 / 4 / 9（計28） | 一致 |
-| 表示言語 / 言語キー数 | 8 / 各106 | 8 / 各106 | 一致 |
+| 表示言語 / 言語キー数 | 8 / 各112 | 8 / 各112 | 一致 |
 | デバイスプリセット | 4 | 4 | 一致 |
 | トリガー種別 | 5 | 5 | 一致 |
 | アクション種別 | 3 | 3 | 一致 |

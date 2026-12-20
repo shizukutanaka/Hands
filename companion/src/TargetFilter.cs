@@ -27,7 +27,7 @@ namespace HandsCompanion
         public static string StripExe(string name)
         {
             if (name == null) return null;
-            string n = name.Trim();
+            string n = ProfileIO.TrimJsWhitespace(name);
             if (n.Length >= 4 && n.Substring(n.Length - 4).Equals(".exe", StringComparison.OrdinalIgnoreCase))
                 n = n.Substring(0, n.Length - 4);
             return n;

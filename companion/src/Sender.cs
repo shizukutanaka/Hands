@@ -89,20 +89,36 @@ namespace HandsCompanion
 
         private const uint ProcessQueryLimitedInformation = 0x1000;
 
-        public static string ForegroundTitle()
+        private static string ReadForegroundTitle(out string fallback)
         {
+            fallback = "(title unavailable)";
             try
             {
                 IntPtr h = GetForegroundWindow();
-                if (h == IntPtr.Zero) return "(no foreground window)";
+                if (h == IntPtr.Zero) { fallback = "(no foreground window)"; return ""; }
                 var sb = new StringBuilder(256);
                 int n = GetWindowText(h, sb, sb.Capacity);
-                return n > 0 ? sb.ToString() : "(untitled window)";
+                if (n > 0) return sb.ToString();
+                fallback = "(untitled window)";
+                return "";
             }
             catch (Exception)
             {
-                return "(title unavailable)";
+                return "";
             }
+        }
+
+        public static string ForegroundTitle()
+        {
+            string fallback;
+            string title = ReadForegroundTitle(out fallback);
+            return title.Length > 0 ? title : fallback;
+        }
+
+        internal static string ForegroundTitleForFilter()
+        {
+            string fallback;
+            return ReadForegroundTitle(out fallback);
         }
 
         /* File name (e.g. "notepad.exe") of the process that owns the

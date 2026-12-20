@@ -600,6 +600,30 @@ internal static class Tests
             "target: titleContains trimmed");
         Ok(withT.Profile.Target != null && withT.Profile.Target.ProcessName == "notepad",
             "target: processName .exe stripped");
+
+        var nelTarget = ProfileIO.ImportProfile(
+            "{\"app\":\"hands\",\"version\":1,\"profile\":{\"rules\":[],\"target\":{\"titleContains\":\"\\u0085Notepad\\u0085\",\"processName\":\"\\u0085notepad.exe\\u0085\"}}}");
+        Ok(nelTarget.Errors.Count == 0, "target parity: U+0085-wrapped target remains structurally valid");
+        Ok(nelTarget.Profile.Target.TitleContains == "\u0085Notepad\u0085",
+            "target parity: U+0085 is not trimmed from titleContains (JavaScript trim semantics)");
+        Ok(nelTarget.Profile.Target.ProcessName == "\u0085notepad.exe\u0085",
+            "target parity: U+0085 is not trimmed before .exe stripping");
+        var feffTarget = ProfileIO.ImportProfile(
+            "{\"app\":\"hands\",\"version\":1,\"profile\":{\"rules\":[],\"target\":{\"titleContains\":\"\\uFEFFNotepad\\uFEFF\",\"processName\":\"\\uFEFFnotepad.exe\\uFEFF\"}}}");
+        Ok(feffTarget.Errors.Count == 0, "target parity: U+FEFF-wrapped target remains structurally valid");
+        Ok(feffTarget.Profile.Target.TitleContains == "Notepad",
+            "target parity: U+FEFF is trimmed from titleContains (JavaScript trim semantics)");
+        Ok(feffTarget.Profile.Target.ProcessName == "notepad",
+            "target parity: U+FEFF is trimmed before .exe stripping");
+        var x256 = new string('x', 256);
+        var feffBoundary = ProfileIO.ImportProfile(
+            "{\"app\":\"hands\",\"version\":1,\"profile\":{\"rules\":[],\"target\":{\"titleContains\":\"\\uFEFF" + x256 + "\\uFEFF\"}}}");
+        Ok(feffBoundary.Errors.Count == 0 && feffBoundary.Profile.Target.TitleContains == x256,
+            "target parity: U+FEFF padding is removed before the 256-character length check");
+        var nelBoundary = ProfileIO.ImportProfile(
+            "{\"app\":\"hands\",\"version\":1,\"profile\":{\"rules\":[],\"target\":{\"titleContains\":\"\\u0085" + x256 + "\\u0085\"}}}");
+        Ok(nelBoundary.Errors.Count >= 1 && nelBoundary.Profile.Target == null,
+            "target parity: non-trimmable U+0085 padding still counts toward the 256-character limit");
         var titleOnly = ProfileIO.ImportProfile("{\"profile\":{\"rules\":[],\"target\":{\"titleContains\":\"Game\"}},\"app\":\"hands\",\"version\":1}");
         Ok(titleOnly.Profile.Target != null && titleOnly.Profile.Target.ProcessName == null, "target: title-only accepted");
 
@@ -627,6 +651,12 @@ internal static class Tests
             "target decision: no target specified -> send (historical behaviour)");
         Ok(TargetFilter.Matches(null, "", ""), "target decision: no target, no foreground info -> send");
 
+        if (Environment.OSVersion.Platform != PlatformID.Win32NT)
+            EqStr(WindowsSender.ForegroundTitleForFilter(), "",
+                "target runtime: an unavailable foreground title is empty for filtering, not a display sentinel");
+        Ok(!TargetFilter.Matches(new ProfileTarget { TitleContains = "title unavailable" }, "", "anything.exe"),
+            "target runtime: an empty/unavailable title cannot satisfy a title filter");
+
         /* decision: single-field and case handling */
         Ok(TargetFilter.Matches(new ProfileTarget { TitleContains = "note" }, "My NOTEbook", "anything.exe"),
             "target decision: title match is case-insensitive substring");
@@ -636,6 +666,8 @@ internal static class Tests
             "target decision: empty foreground title cannot satisfy a title filter");
         Ok(!TargetFilter.Matches(new ProfileTarget { ProcessName = "notepad" }, "Notepad", ""),
             "target decision: unknown foreground process cannot satisfy a process filter");
+        Ok(!TargetFilter.Matches(new ProfileTarget { ProcessName = "\u0085notepad.exe\u0085" }, "Notepad", "notepad.exe"),
+            "target decision: U+0085 survives matching because JavaScript trim does not remove it");
 
         /* a skipped send carries a reason that names both sides */
         string reason = TargetFilter.MismatchReason(target, "Calculator", "calc.exe");

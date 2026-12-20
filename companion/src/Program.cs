@@ -274,11 +274,12 @@ namespace HandsCompanion
                 if (ops.Count == 0) continue;
                 if (target != null)
                 {
-                    string fgTitle = WindowsSender.ForegroundTitle();
+                    string fgTitle = WindowsSender.ForegroundTitleForFilter();
                     string fgProcess = WindowsSender.ForegroundProcessName();
                     if (!TargetFilter.Matches(target, fgTitle, fgProcess))
                     {
-                        Log.Info("  target filter: skipped — " + TargetFilter.MismatchReason(target, fgTitle, fgProcess));
+                        string fgTitleForLog = fgTitle.Length > 0 ? fgTitle : WindowsSender.ForegroundTitle();
+                        Log.Info("  target filter: skipped — " + TargetFilter.MismatchReason(target, fgTitleForLog, fgProcess));
                         continue;
                     }
                 }
