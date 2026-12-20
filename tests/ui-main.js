@@ -104,6 +104,31 @@ app.whenReady().then(async () => {
       return hit;
     })());
 
+    /* --- keyboard-code lookup: prototype-chain names are not learned as buttons --- */
+    for (const codeName of ['constructor', 'toString', '__proto__']) {
+      await run('document.getElementById("addRuleBtn").click()');
+      await sleep(80);
+      await run('var kc = document.getElementById("edKind"); kc.value = "press"; kc.dispatchEvent(new Event("change", {bubbles:true}))');
+      await run('var ac = document.getElementById("edActionKind"); ac.value = "none"; ac.dispatchEvent(new Event("change", {bubbles:true}))');
+      await run('document.getElementById("learnBtn").click()');
+      await key('keydown', codeName, 'x'); await sleep(40);
+      await key('keyup', codeName, 'x');
+      await sleep(900);
+      check('keyboard lookup ignores inherited code ' + codeName, await run('document.getElementById("edButtons").textContent === ""'));
+      await run('document.getElementById("cancelRuleBtn").click()');
+      await sleep(50);
+    }
+    await run('document.getElementById("addRuleBtn").click()');
+    await sleep(80);
+    await run('var kc2 = document.getElementById("edKind"); kc2.value = "press"; kc2.dispatchEvent(new Event("change", {bubbles:true}))');
+    await run('document.getElementById("learnBtn").click()');
+    await key('keydown', 'KeyA', 'a'); await sleep(40);
+    await key('keyup', 'KeyA', 'a');
+    await sleep(900);
+    check('keyboard lookup still learns an ordinary key code', await run('document.getElementById("edButtons").textContent.indexOf("A") >= 0 && !document.getElementById("learnBtn").classList.contains("learn-active")'));
+    await run('document.getElementById("cancelRuleBtn").click()');
+    await sleep(50);
+
     /* --- persistence across reload --- */
     check('localStorage holds the profile', await run('(JSON.parse(localStorage.getItem("hands.studio.v1")).profiles[0].rules.length) === 6'));
     await win.reload();

@@ -19,7 +19,7 @@ Hands は、単一ファイルの Web UI（`index.html`）と、それを包む 
 - 初期プロファイルのルール: `starterProfile()` に **5件**。companion sample のルール: `companion/sample-profile.json` に **5件**。
 - companion 機能表: companion セクションの番号付き行を **13件** と数える。
 - companion 出荷ソース: `companion/src/*.cs` **9ファイル**。companion テスト用 project は **2件**（`logic` / `shipcheck`）。
-- コアテスト実行結果: 2026-12-20 に `node tests/run-tests.js` を実行し **547 passed / 0 failed** を確認。
+- コアテスト実行結果: 2026-12-20 に `node tests/run-tests.js` を実行し **552 passed / 0 failed** を確認。
 
 ## 画面・パネル一覧（画面1件 / パネル4件）
 
@@ -229,8 +229,8 @@ companion はプロファイル編集 UI を持たず、studio が export した
 
 | 対象 | 場所 | 実行方法 | カバー範囲 |
 |---|---|---|---|
-| Web core tests | `tests/run-tests.js` | `node tests/run-tests.js`（npm script では `npm test`） | `index.html` の `HANDS CORE` を抽出し、5 trigger、action normalization、share link、target、rule id uniqueness、localStorage 復元警告、エンジン境界条件を実行。現行計測では547 passed / 0 failed。 |
-| Web UI test | `tests/ui-main.js` | `xvfb-run -a <electron-binary> tests/ui-main.js --no-sandbox`（Linux の例。Electron binary が必要） | 実際の `index.html` を Electron で開き、starter profile、キーボードテスト入力、editor、capture、永続化、export/share link、言語切替、fake WebXR、通常 gamepad の切断時解放、strict UTF-8 import、import/share 時の保存失敗表示、保存失敗時の share fragment 保持、数値入力の丸め、selector 上特殊な rule id、localStorage 復元警告、重複 profile id 修理を確認。`docs/screenshot-main.png` も更新する。 |
+| Web core tests | `tests/run-tests.js` | `node tests/run-tests.js`（npm script では `npm test`） | `index.html` の `HANDS CORE` を抽出し、5 trigger、action normalization、share link、target、rule id uniqueness、localStorage 復元警告、エンジン境界条件を実行。現行計測では552 passed / 0 failed。 |
+| Web UI test | `tests/ui-main.js` | `xvfb-run -a <electron-binary> tests/ui-main.js --no-sandbox`（Linux の例。Electron binary が必要） | 実際の `index.html` を Electron で開き、starter profile、キーボードテスト入力、prototype-chain 名の keyboard code、editor、capture、永続化、export/share link、言語切替、fake WebXR、通常 gamepad の切断時解放、strict UTF-8 import、import/share 時の保存失敗表示、保存失敗時の share fragment 保持、数値入力の丸め、selector 上特殊な rule id、localStorage 復元警告、重複 profile id 修理を確認。`docs/screenshot-main.png` も更新する。 |
 | locale freshness | `tools/build-locales.js` | `node tools/build-locales.js --check` | `locales/manifest.json` の8言語がそろい、各112キー・placeholder・`index.html` 埋め込み bundle が最新か確認。更新時は `--check` なしで実行。 |
 | companion parity vectors | `companion/tools/gen-vectors.js`; `companion/tests/vectors.json` | `node companion/tools/gen-vectors.js` | `HANDS CORE` に scripted scenario を通し、32 scenario の期待発火列を生成する。通常は生成済み JSON をテストが読む。 |
 | companion logic tests | `companion/tests/logic/Tests.cs`; `companion/tests/logic/logic.csproj` | `dotnet run --project companion/tests/logic -- companion/tests/vectors.json companion/sample-profile.json` | strict JSON parser・UTF-8 decoding、normalization、KeyMap、Planner、32 parity vectors、sample profile end-to-end、loader refusal、target filter、JavaScript `trim()` との whitespace parity、title 取得不可時の fail closed、rule id uniqueness。 |
