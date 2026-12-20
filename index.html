@@ -1910,7 +1910,7 @@
     { code: 'KeyA', label: 'A' }, { code: 'KeyS', label: 'S' }, { code: 'KeyD', label: 'D' }, { code: 'KeyF', label: 'F' },
     { code: 'KeyJ', label: 'J' }, { code: 'KeyK', label: 'K' }, { code: 'KeyL', label: 'L' }, { code: 'Semicolon', label: ';' }
   ];
-  var KB_BY_CODE = {};
+  var KB_BY_CODE = Object.create(null);
   KB.forEach(function (k, i) { KB_BY_CODE[k.code] = 'k' + i; });
 
   var store = { profiles: [], activeId: null, padPresets: Object.create(null) };

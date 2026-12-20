@@ -694,6 +694,22 @@ const buttonIdentitySection = html.match(/\/\* ---------------- button identity 
   }
 }
 
+/* ---- keyboard input lookup keys that collide with Object.prototype ---- */
+{
+  const pm = html.match(/\/\* ---------------- state & persistence ---------------- \*\/([\s\S]*?)\n  \/\* Opened via a share link/);
+  ok(!!pm, 'keyboard lookup: persistence section extracted from index.html');
+  if (pm) {
+    const boot = new Function('localStorage', 'HC', 'I18N', 't', 'lang',
+      '"use strict";' + pm[1] + '\nreturn { keyboardId: function (code) { return KB_BY_CODE[code]; } };'
+    );
+    const api = boot({ getItem: function () { return null; }, setItem: function () {} }, HC, { ja: {} }, function (key) { return key; }, 'ja');
+    ok(api.keyboardId('constructor') === undefined, 'keyboard lookup: constructor is absent instead of reading through the prototype chain');
+    ok(api.keyboardId('toString') === undefined, 'keyboard lookup: toString is absent instead of reading through the prototype chain');
+    ok(api.keyboardId('__proto__') === undefined, 'keyboard lookup: __proto__ is absent instead of reading through the prototype chain');
+    eq(api.keyboardId('KeyA'), 'k0', 'keyboard lookup: an ordinary key code still maps to its test button');
+  }
+}
+
 /* ---- padPresets storage normalization ---- */
 {
   const pm = html.match(/\/\* ---------------- state & persistence ---------------- \*\/([\s\S]*?)\n  \/\* Opened via a share link/);
