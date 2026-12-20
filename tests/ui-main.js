@@ -192,6 +192,32 @@ app.whenReady().then(async () => {
     check('malformed UTF-8 file does not import a replacement-character profile', await run('JSON.parse(localStorage.getItem("hands.studio.v1")).profiles.length') === utf8ProfilesBefore);
     check('malformed UTF-8 file reports a decode error', await run('document.getElementById("profileErr").textContent.indexOf("utf-8") >= 0'));
 
+    await run('(function () { window.__originalSetItem = Storage.prototype.setItem; Storage.prototype.setItem = function () { throw new Error("simulated quota"); }; })()');
+    await run('(function () {' +
+      ' var text = ' + JSON.stringify('{"app":"hands","version":1,"profile":{"name":"Save failure import","rules":[]}}') + ';' +
+      ' var dt = new DataTransfer(); dt.items.add(new File([text], "save-failure.json", { type: "application/json" }));' +
+      ' var input = document.getElementById("importFile"); input.files = dt.files; input.dispatchEvent(new Event("change", { bubbles: true }));' +
+      ' })()');
+    await sleep(250);
+    check('file import surfaces a storage save failure instead of overwriting it with the import result', await run('document.getElementById("profileErr").textContent.indexOf(' + JSON.stringify(jaStrings.storageSaveFailed) + ') >= 0 && document.getElementById("profileErr").textContent.indexOf("simulated quota") >= 0'));
+    await run('(function () { Storage.prototype.setItem = window.__originalSetItem; })()');
+
+    const shareFragment = await run('HC.encodeShareLink({ name: "Share save failure", rules: [] }).fragment');
+    win.webContents.debugger.attach('1.3');
+    await win.webContents.debugger.sendCommand('Page.enable');
+    const storageFailureScript = 'Storage.prototype.setItem = function () { throw new Error("simulated quota"); };';
+    const addedScript = await win.webContents.debugger.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: storageFailureScript });
+    await run('location.hash = ' + JSON.stringify('#') + ' + ' + JSON.stringify(String(shareFragment)));
+    await win.reload();
+    await sleep(500);
+    check('share import surfaces a storage save failure instead of overwriting it with the import result', await run('document.getElementById("profileErr").textContent.indexOf(' + JSON.stringify(jaStrings.storageSaveFailed) + ') >= 0 && document.getElementById("profileErr").textContent.indexOf("simulated quota") >= 0'));
+    check('share link is not consumed when the imported profile could not be saved', await run('location.hash.indexOf("#s=") === 0'));
+    await win.webContents.debugger.sendCommand('Page.removeScriptToEvaluateOnNewDocument', { identifier: addedScript.identifier });
+    win.webContents.debugger.detach();
+    await run('history.replaceState(null, "", location.pathname + location.search)');
+    await win.reload();
+    await sleep(400);
+
     /* --- valid but selector-hostile rule ids still flash/log instead of breaking the input path --- */
     await run('(function () {' +
       ' var r = { id: ' + JSON.stringify('selector"hostile\\id') + ', name: "Selector Hostile", enabled: true, trigger: { kind: "press", buttons: ["k0"] }, action: { kind: "keys", keys: ["A"] } };' +

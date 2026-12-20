@@ -2014,18 +2014,20 @@
       // with this session's fallback state: that would silently destroy
       // profiles the user may still be able to recover.
       storageSaveError = storageLoadError;
-      return;
+      return false;
     }
     try {
       var text = JSON.stringify({ v: 1, lang: lang, profiles: store.profiles, activeId: store.activeId, padPresets: store.padPresets });
       if (text.length > HC.STORAGE_MAX_TEXT_LENGTH) {
         storageSaveError = 'stored data is too large (' + text.length + ' characters > ' + HC.STORAGE_MAX_TEXT_LENGTH + ' characters); changes were not saved';
-        return;
+        return false;
       }
       localStorage.setItem(LS_KEY, text);
       storageSaveError = '';
+      return true;
     } catch (e) {
       storageSaveError = (e && e.message) || 'storage unavailable';
+      return false;
     }
   }
   function loadStore() {
@@ -2133,23 +2135,33 @@
   function storageSaveResultText() {
     return storageSaveError ? t('storageSaveFailed') + storageSaveError : '';
   }
+  function withStorageSaveResultText(text) {
+    var saveText = storageSaveResultText();
+    return saveText ? (text ? text + ' / ' + saveText : saveText) : text;
+  }
+  function clearShareFragment() {
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* fragment stays; harmless */ }
+  }
   /* Opened via a share link (#s=...): import the carried profile exactly
      like a JSON file import (added as a new profile and made active), or
-     show why the link could not be read. The fragment is then removed
-     from the address bar: the profile now lives in the store, and leaving
-     the link in place would import a duplicate on every reload. */
+     show why the link could not be read. Once the profile is saved, the
+     fragment is removed from the address bar so a reload does not import a
+     duplicate. If saving fails, the fragment stays: it is then the only
+     remaining copy of the shared profile. */
   function consumeShareLink() {
     if (!location.hash || location.hash.indexOf('#s=') !== 0) return;
     var res = HC.decodeShareLink(location.hash);
-    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* fragment stays; harmless */ }
-    if (!res) return;
+    if (!res) { clearShareFragment(); return; }
     if (res.profile) {
       res.profile.id = freshProfileId();
       store.profiles.push(res.profile);
       store.activeId = res.profile.id;
-      saveStore(); rebuildEngine(); renderRules(); closeEditor();
-      $('profileErr').textContent = importResultText(res);
+      var saved = saveStore();
+      rebuildEngine(); renderRules(); closeEditor();
+      if (saved) clearShareFragment();
+      $('profileErr').textContent = withStorageSaveResultText(importResultText(res));
     } else {
+      clearShareFragment();
       $('profileErr').textContent = t('shareLoadFailed') + res.errors.join(' / ');
     }
   }
@@ -3018,7 +3030,7 @@
           store.profiles.push(res.profile);
           store.activeId = res.profile.id;
           saveStore(); rebuildEngine(); renderRules(); closeEditor();
-          $('profileErr').textContent = importResultText(res);
+          $('profileErr').textContent = withStorageSaveResultText(importResultText(res));
         } else {
           $('profileErr').textContent = t('importFailed') + res.errors.join(' / ');
         }
